@@ -1,4 +1,4 @@
-# Dynamic OCSF CRUD Applicationocsf-neon
+# Dynamic OCSF CRUD Application
 
 A Django web app that turns the official **OCSF schema** (Open Cybersecurity Schema Framework) into a working database, Admin, validation and JSON API automatically, with a cyberpunk-style, game-like interface on top.
 
