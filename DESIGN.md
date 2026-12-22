@@ -39,7 +39,7 @@ The schema is the source of truth. One command turns it into code, and from then
 | Admin | `ocsf/admin.py` | One loop registers every generated model with a generic `ModelAdmin` (list columns, search, required/recommended/optional sections, link pickers). |
 | API | `ocsf/api.py`, `/api/…` | Discovery and CRUD for a future UI (see §6). |
 | Schema check | `manage.py check_schema` | An independent, read-only comparison of the built app against the official files. |
-| Custom UI | `neon/` | The cyberpunk-styled frontend. It uses the same registry, validation and records layer, so it has no per-entity code either. |
+| Custom UI | `neon/` | The frontend: light and dark theme, a log-to-OCSF reader, a picture map and a dashboard. Its pages use the same registry, validation and records layer, so browsing, forms and the map need no per-entity code. The exceptions are the reader's rules for common log types (`neon/readlog.py`) and the map's icon and grouping rules (`neon/picture.py`). |
 
 ## 3. How OCSF maps to Django
 
@@ -104,7 +104,7 @@ The same rules run whichever way the data comes in, so Admin can't bypass them.
 | `POST /api/entities/<name>/validate/` | Check data without saving |
 | `GET/POST /api/entities/<name>/records/` | List or create entries (links can be ids or nested objects) |
 | `GET/PUT/PATCH/DELETE /api/entities/<name>/records/<id>/` | Read, update, delete |
-| `GET /api/graph/` | Entity relationship graph (used by the relationship map) |
+| `GET /api/graph/` | Every type and link in the schema, as nodes and links. The map page loads one type at a time from its own `/hud-api/links/<type>/` instead. |
 
 Extras:
 - `?kind=log|component` on the entity list.
@@ -127,7 +127,7 @@ A new UI only needs this API. The `neon/` frontend is an example of a custom UI 
 
 ## 8. Testing
 
-- **`python manage.py test`: 48 automated tests.** They cover:
+- **`python manage.py test`: 63 automated tests.** They cover:
   - the loader (inheritance, profiles, depth)
   - data safety (deprecated fields kept, repeatable output, no migration needed)
   - validation (required fields, types, enums, constraints, invalid input)
@@ -136,6 +136,7 @@ A new UI only needs this API. The `neon/` frontend is an example of a custom UI 
   - all 276 entities generated
   - the schema check and schema report
   - the UI pages and security
+  - the log reader and the map
 - **`python manage.py check_schema`:** compares all 276 entities against the official files (279/279 pass). It's been shown to catch planted mismatches.
 
 ## 9. Known limitations

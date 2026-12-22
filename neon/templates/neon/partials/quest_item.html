@@ -3,7 +3,7 @@
   <span class="quest-ic k-{{ k }}" aria-hidden="true"><svg class="i"><use href="#i-{% if k == 'create' %}plus{% elif k == 'update' %}edit{% elif k == 'delete' %}trash{% elif k == 'fail' %}damage{% elif k == 'achievement' %}trophy{% elif k == 'tutorial' %}flag{% elif k == 'map' %}map{% elif k == 'import' %}download{% else %}quest{% endif %}"/></svg></span>
   <div>
     <div class="quest-title">
-      {% if k == 'create' %}Created{% elif k == 'update' %}Updated{% elif k == 'delete' %}Deleted{% elif k == 'fail' %}Save blocked{% elif k == 'achievement' %}Achievement unlocked:{% elif k == 'tutorial' %}Mission 0 cleared{% elif k == 'import' %}Imported OCSF JSON{% elif k == 'map' %}Opened the map{% endif %}
+      {% if k == 'create' %}Created{% elif k == 'update' %}Updated{% elif k == 'delete' %}Deleted{% elif k == 'fail' %}Save blocked{% elif k == 'achievement' %}Achievement:{% elif k == 'tutorial' %}Finished the guided first record{% elif k == 'import' %}Imported OCSF JSON{% elif k == 'map' %}Opened the map{% endif %}
       {% if k != 'tutorial' and k != 'map' %}
         {% if q.record_id and k != 'delete' and q.entity %}<a href="{% url 'neon:entry_detail' q.entity q.record_id %}">{{ q.label }}</a>{% else %}{{ q.label }}{% endif %}
       {% endif %}

@@ -1,0 +1,42 @@
+/* Map, picture view. Four colours, one per question; they mean the same on every type. */
+.pic, .pic-colours { --who: #2741cc; --where: #0b6e72; --what: #9a5200; --proof: #7b3a9e; }
+:root[data-theme="dark"] :is(.pic, .pic-colours), .slab, .flying { --who: #a6b6ff; --where: #72d3d3; --what: #f2b56b; --proof: #d6a6f0; }
+.z-who { --c: var(--who); } .z-where { --c: var(--where); } .z-what { --c: var(--what); } .z-proof { --c: var(--proof); }
+/* Room for the whole picture and its sentence on a laptop screen. */
+.crumbs { display: none; } .page-head { margin-bottom: 16px; } .map-bar { margin-bottom: 14px; }
+.map-view { margin-left: auto; min-width: 170px; background: var(--surface); }
+
+.pic { overflow: hidden; background: var(--surface); border-radius: var(--r); }
+.pic-scene { position: relative; container-type: size; height: clamp(400px, calc(100vh - 322px), 640px); }
+.pic-lines { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pic-lines line { stroke: var(--c); stroke-width: 1.5; opacity: .45; vector-effect: non-scaling-stroke; }
+.pic-lines .must { stroke-width: 5; opacity: .75; } .pic-lines .on { opacity: 1; stroke-width: 6; }
+.pic-mid, .pic-part, .pic-zone { position: absolute; transform: translate(-50%, -50%); }
+.disc { display: grid; place-items: center; border-radius: 50%; flex: none; }
+.pic-mid { left: 50%; top: 48%; width: 0; height: 0; }
+.pic-mid .disc { position: absolute; width: 108px; height: 108px; left: -54px; top: -54px; background: var(--ink); color: var(--surface); }
+.pic-mid svg.i { width: 50px; height: 50px; stroke-width: 1.5; }
+.pic-mid h2 { position: absolute; top: 57px; left: 0; transform: translateX(-50%); width: max-content; max-width: min(360px, 40cqw); padding: 1px 8px; font-size: 1.25rem; text-align: center; background: var(--surface); } .pic-mid h2:focus { outline: none; }
+.pic-part { width: 150px; height: 76px; padding: 0; background: none; border: 0; cursor: pointer; }
+.pic-part .disc { position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px; color: var(--c); background: var(--surface); border: 2px solid var(--c); transition: transform .15s, background .15s, color .15s; }
+.pic-part.must .disc { background: var(--c); color: var(--surface); }
+.pic-part.on .disc { transform: scale(1.07); }
+.pic-part svg.i { width: 36px; height: 36px; stroke-width: 1.6; }
+.pic-part .name { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); width: max-content; max-width: max(150px, 19cqw); margin-top: 3px; padding: 0 5px; font-weight: 700; line-height: 1.2; background: var(--surface); }
+.pic-part:focus-visible { outline: none; } .pic-part:focus-visible .disc { outline: 3px solid var(--accent); outline-offset: 3px; }
+.pic-zone { font-size: 1.2rem; font-weight: 700; color: var(--c); }
+.pic-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px 28px; flex-wrap: wrap; padding: 10px 20px; border-top: 1px solid var(--line); }
+.pic-foot p { flex: 1 1 380px; font-size: 1.08rem; min-height: 3.1em; max-width: 76ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.pic-key { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 0; list-style: none; font-weight: 700; }
+.pic-key li { color: var(--c); } .pic-key:not(.all) li:not(.line) { display: none; } .pic-key .line { font-weight: 400; color: var(--muted); }
+
+@media (max-width: 700px) {
+  .map-view { margin-left: 0; width: 100%; }
+  .pic-scene { height: 600px; } .pic-zone { display: none; }
+  .pic-mid .disc { width: 88px; height: 88px; left: -44px; top: -44px; } .pic-mid svg.i { width: 40px; height: 40px; }
+  .pic-mid h2 { top: 48px; font-size: 1.05rem; max-width: min(150px, 41cqw); }
+  .pic-part { width: 92px; height: 56px; } .pic-part .disc { width: 56px; height: 56px; margin: -28px; } .pic-part svg.i { width: 27px; height: 27px; }
+  .pic-part .name { font-size: .8rem; max-width: min(92px, 27cqw); overflow-wrap: anywhere; }
+  .pic-foot p { -webkit-line-clamp: 4; }
+  .pic-key:not(.all) li:not(.line) { display: list-item; }
+}

@@ -1,4 +1,4 @@
-/* Mission engine: a step-by-step entry form built entirely from /api/entities/<name>/.
+/* Record form: a step-by-step create / edit form built entirely from /api/entities/<name>/.
    Nothing here knows about specific OCSF entities. */
 (function () {
   'use strict';
@@ -25,7 +25,7 @@
   }
 
   document.addEventListener('alpine:init', () => {
-    // Stack of sub-missions opened from link fields ("+ New Device").
+    // Stack of side forms opened from link fields ("+ New Device").
     Alpine.store('subs', {
       stack: [], seq: 0,
       open(entity, caption, parentToken, field) {
@@ -52,7 +52,7 @@
         this.fields.forEach(f => { this.byName[f.ocsf] = f; });
         if (cfg.pk) {
           const rec = await api(`/api/entities/${cfg.entity}/records/${cfg.pk}/`);
-          if (!rec.ok) { this.loadError = rec.data.error || 'Could not load this entry.'; this.loading = false; return; }
+          if (!rec.ok) { this.loadError = rec.data.error || 'Could not load this record.'; this.loading = false; return; }
           for (const [k, v] of Object.entries(rec.data.values)) if (!isEmpty(v)) this.values[k] = v;
           await this.preloadLinkLabels();
         }
@@ -61,7 +61,7 @@
         this.$watch('step', () => { this.loadStepOptions(); this.focusStep(); });
         this.loadStepOptions();
         this.validateNow();
-        // Listen for sub-missions finishing that belong to this form.
+        // Listen for side forms finishing that belong to this form.
         window.addEventListener('sub-saved', (e) => {
           const d = e.detail;
           if (d.parentToken !== this.token) return;
@@ -120,7 +120,7 @@
         }
         const legacy = fields.filter(f => f.deprecated);
         if (legacy.length) out.push({ key: 'legacy', title: 'Legacy fields', hint: 'Removed from the schema but kept so no data is lost.', fields: legacy });
-        out.push({ key: 'review', title: 'Review & save', hint: 'Check for damage, then save.', fields: [], review: true });
+        out.push({ key: 'review', title: 'Review and save', hint: 'Check for problems, then save.', fields: [], review: true });
         return out;
       },
       get current() { return this.steps[this.step] || { fields: [] }; },
@@ -167,7 +167,7 @@
         if (i < 0 || i >= this.steps.length || i === this.step) return;
         const dir = i > this.step ? 1 : -1;
         this.step = i; window.neonSound('click');
-        this.$nextTick(() => window.neonMotion && window.neonMotion.stepIn(this.$root.querySelector('[data-step-panel]'), dir));
+        this.$nextTick(() => window.neonMotion.stepIn(this.$root.querySelector('[data-step-panel]'), dir));
       },
       next() { this.current.fields.forEach(f => { this.touched[f.ocsf] = true; }); this.go(this.step + 1); },
       prev() { this.go(this.step - 1); },
@@ -179,7 +179,7 @@
         });
       },
 
-      // ---- integrity -------------------------------------------------------
+      // ---- completeness -------------------------------------------------------
       // Same rule as the server (ocsf/validation.py integrity()): every required field the
       // Logs page lists, plus one check per "fill at least one / exactly one" group.
       // Required fields that fill themselves in (class ids, type_uid) count as done, so
@@ -363,7 +363,7 @@
           this.values[k] = v; this.touched[k] = true;
         }
         this.imported = true; this.importOpen = false; this.importError = ''; this.showAll = true;
-        Alpine.store('toasts').push({ tone: unknown.length ? 'warn' : 'heal', title: 'JSON loaded into the mission',
+        Alpine.store('toasts').push({ tone: unknown.length ? 'warn' : 'heal', title: 'JSON loaded into the form',
           text: unknown.length ? `Ignored ${unknown.length} unknown key(s): ${unknown.slice(0, 5).join(', ')}` : 'Review the steps, then save.' });
         this.go(this.steps.length - 1);
       },
@@ -380,7 +380,7 @@
           this.attempts += 1; this.showAll = true;
           this.issues = r.data.issues ? this.relevant(r.data.issues) : this.issues;
           const errs = this.issues.filter(i => i.level === 'error');
-          window.neonFx('damage');
+          window.neonSound('err');
           Alpine.store('toasts').push({ tone: 'err', title: 'Save blocked: ' + (errs.length || 1) + ' problem' + (errs.length === 1 ? '' : 's'),
             text: errs.length ? errs[0].message + (errs.length > 1 ? ` (+${errs.length - 1} more)` : '') : (r.data.error || 'The server refused the save.') });
           api('/hud-api/track/', { method: 'POST', body: { kind: 'fail', entity: cfg.entity, errors: errs.length } });
@@ -389,14 +389,14 @@
           setTimeout(() => {
             const el = this.$root.querySelector('.field-card.f-err');
             if (el) { el.scrollIntoView({ block: 'center', behavior: document.documentElement.classList.contains('fx-off') ? 'auto' : 'smooth' }); el.querySelector('input,select,textarea,button')?.focus({ preventScroll: true }); }
-            window.neonMotion && window.neonMotion.shakeErrors(this.$root);
+            window.neonMotion.shakeErrors(this.$root);
           }, 120);
           return;
         }
-        if (this.embedded) window.neonFx('heal');
+        window.neonSound('heal');
         const msg = { tone: 'heal', title: (cfg.pk ? 'Saved ' : 'Created ') + r.data.label,
           text: (() => { const n = (r.data.warnings || []).filter(w => !/[.[]/.test(w.path || '')).length;
-            return n ? `${n} recommended field${n === 1 ? '' : 's'} still empty.` : 'No warnings. Clean save.'; })() };
+            return n ? `${n} recommended field${n === 1 ? '' : 's'} still empty.` : 'Every recommended field is filled.'; })() };
         if (this.embedded) {
           Alpine.store('toasts').push(msg);
           window.dispatchEvent(new CustomEvent('sub-saved', { detail: { parentToken: cfg.parentToken, field: cfg.field, id: r.data.id, label: r.data.label } }));
@@ -406,7 +406,6 @@
         }
         sessionStorage.setItem('neon.toast', JSON.stringify(msg));
         this.saving = true;
-        if (window.neonMotion) await window.neonMotion.transmit(r.data.label);
         window.location.href = cfg.detailUrl.replace('{id}', r.data.id);
       },
       cancel() {

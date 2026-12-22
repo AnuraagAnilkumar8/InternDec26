@@ -4,7 +4,7 @@ from django.conf import settings
 
 from ocsf import api, registry
 
-from .models import AchievementUnlock
+from .models import AchievementUnlock, Activity
 
 
 def level_for(xp: int):
@@ -31,7 +31,8 @@ def hud_status(request):
     ents = registry.entities()
     total = sum(api.count(e['name']) for e in ents)
     unlocked = AchievementUnlock.objects.count()
-    xp = total * 10 + unlocked * 50
+    # Points come from what people did here; loading demo data earns nothing.
+    xp = Activity.objects.filter(kind='create', demo=False).count() * 10 + unlocked * 50
     level, pct, to_next = level_for(xp)
     return {'asset_v': asset_version(), 'hud': {
         'db': api.db_status(),

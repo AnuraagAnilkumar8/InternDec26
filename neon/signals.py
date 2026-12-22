@@ -40,7 +40,7 @@ def log_record_change(sender, entity, instance, action, client=None, issues=None
             Activity.objects.filter(pk=act.pk).update(created_at=when)
         return  # demo data never triggers achievements
     if client.get('tutorial') and action == 'create':
-        Activity.objects.create(kind='tutorial', entity=entity, record_id=instance.pk, label='Mission 0 complete')
+        Activity.objects.create(kind='tutorial', entity=entity, record_id=instance.pk, label='Guided first record finished')
     if client.get('imported') and action == 'create':
         Activity.objects.create(kind='import', entity=entity, record_id=instance.pk, label=str(instance)[:200])
     achievements.evaluate()

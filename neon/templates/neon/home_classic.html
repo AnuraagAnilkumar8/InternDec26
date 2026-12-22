@@ -1,0 +1,96 @@
+{% extends 'neon/base.html' %}
+{% load static %}
+{% block head %}
+  <link rel="stylesheet" href="{% static 'neon/css/home_classic.css' %}?v={{ asset_v }}">
+  <script src="{% static 'neon/js/home_classic.js' %}?v={{ asset_v }}" defer></script>
+{% endblock %}
+{% block main %}
+{{ page_data|json_script:"home-data" }}
+<div class="page home">
+  <header class="home-head">
+    <h1>Every security tool describes events in its own words. OCSF gives them one shape.</h1>
+    <p class="purpose">OCSF, the Open Cybersecurity Schema Framework, is a shared set of names and rules for security data. Pick a raw log and watch each value move to its standard field.</p>
+  </header>
+
+  <section x-data="translator()" aria-label="Translate a sample log into OCSF">
+    <div class="sources" role="group" aria-label="Sample logs">
+      {% for s in samples %}
+      <button type="button" class="source" :aria-pressed="key === '{{ s.key }}'" aria-pressed="{% if forloop.first %}true{% else %}false{% endif %}" @click="pick('{{ s.key }}')">
+        <span class="source-name">{{ s.name }}</span><span class="source-format">{{ s.format }}</span>
+        <span class="source-snippet" aria-hidden="true">{{ s.snippet }}</span>
+      </button>
+      {% endfor %}
+    </div>
+
+    <div class="stage" x-ref="stage">
+      <svg class="wires" aria-hidden="true" x-ref="wires" x-effect="paint()"></svg>
+
+      <div class="raw" x-ref="raw">
+        <svg class="wires" aria-hidden="true" x-ref="tails"></svg>
+        <div class="stage-head"><h2>Raw log</h2><span x-text="`Sample: ${sample.name}`"></span></div>
+        <pre tabindex="0" aria-label="Raw log text"><template x-for="(s, i) in sample.segments" :key="key + i"><span :class="s.p.length && 'mark'" :data-paths="s.p.join(' ')" x-text="s.t"
+          @mouseenter="s.p.length && (hot = s.p[0])" @mouseleave="hot = ''" :data-hot="s.p.includes(hot)"></span></template></pre>
+        <p class="raw-note">Made-up sample. The highlighted values are the ones OCSF has a field for.</p>
+      </div>
+
+      <div class="rec">
+        <div class="stage-head"><h2>OCSF record</h2>
+          <button class="btn btn-sm btn-ghost" type="button" @click="play()"><svg class="i"><use href="#i-replay"/></svg>Replay</button></div>
+        <dl class="ident" :class="done && 'on'">
+          <div><dt>Category</dt><dd><span x-text="done ? sample.category : '\u00a0'"></span> <code x-text="done ? derived.category_uid : ''"></code></dd></div>
+          <div><dt>Class</dt><dd><span x-text="done ? sample.class : '\u00a0'"></span> <code x-text="done ? derived.class_uid : ''"></code></dd></div>
+          <div><dt>Type</dt><dd><span x-text="done ? derived.type_name : '\u00a0'"></span> <code x-text="done ? derived.type_uid : ''"></code></dd></div>
+        </dl>
+        <template x-for="g in sample.groups" :key="key + g.title">
+          <div class="rec-group"><h3 x-text="g.title"></h3>
+            <ul><template x-for="r in g.rows" :key="r.path">
+              <li :data-row="r.path" :class="{ on: landed[r.path] }" :data-hot="hot === r.path" @mouseenter="hot = r.path" @mouseleave="hot = ''">
+                <code class="path" x-html="r.path.replace('.', '.<wbr>')"></code>
+                <span class="val"><span x-text="r.shown"></span> <code x-show="r.coded" x-text="r.value"></code></span>
+                <span class="from">from <span x-text="r.from"></span></span>
+              </li></template></ul>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <div class="stage-foot">
+      <p role="status" class="verdict">
+        <span class="chip" x-show="done && !error" x-cloak><svg class="i"><use href="#i-check"/></svg><span x-text="`Valid OCSF ${version}: ${errors} errors`"></span></span>
+        <span class="field-msg err" x-show="error" x-cloak><svg class="i"><use href="#i-damage"/></svg><span x-text="error"></span></span>
+        <span class="muted" x-show="done && !error" x-cloak>Checked just now by the app's own validator, which also worked out the class and type numbers.</span>
+        <span class="muted" x-show="!done && !error">Translating…</span>
+      </p>
+      <div class="row">
+        <button class="btn btn-primary" type="button" x-show="!saved[key]" @click="save()" :disabled="!done || saving"><svg class="i"><use href="#i-download"/></svg><span x-text="saving ? 'Saving…' : 'Save this record'">Save this record</span></button>
+        <a class="btn" x-show="saved[key]" x-cloak :href="saved[key]"><svg class="i"><use href="#i-check"/></svg>Saved. Open the record</a>
+      </div>
+    </div>
+    <details class="more"><summary>See the whole record as OCSF JSON</summary><pre class="json" tabindex="0" x-text="json"></pre></details>
+  </section>
+
+  <section class="same" x-data="{ q: '', all: JSON.parse(document.getElementById('home-data').textContent).questions, get cur() { return this.all.find(x => x.key === this.q); } }" aria-labelledby="same-title">
+    <h2 id="same-title">Four sources, one set of fields</h2>
+    <p class="purpose">All four logs above now answer the same questions in the same place, so one search covers every tool. Try one:</p>
+    <div class="row asks" role="group" aria-label="Ask all four sources">
+      {% for q in questions %}<button type="button" class="btn" :aria-pressed="q === '{{ q.key }}'" aria-pressed="false" @click="q = q === '{{ q.key }}' ? '' : '{{ q.key }}'">{{ q.label }}</button>{% endfor %}
+    </div>
+    <div class="shape" role="table" aria-labelledby="same-title">
+      <div class="shape-row shape-head" role="row"><span role="columnheader">OCSF field</span>
+        {% for s in samples %}<span role="columnheader" :class="cur && (cur.hits.includes('{{ s.key }}') ? 'hit' : 'miss')">{{ s.name }}</span>{% endfor %}</div>
+      {% for r in shape %}
+      <div class="shape-row" role="row" :data-asked="cur && cur.path === '{{ r.path }}'">
+        <span role="rowheader"><b>{{ r.question }}</b><code>{{ r.path }}</code></span>
+        {% for c in r.cells %}<span role="cell" :class="cur && (cur.hits.includes('{{ c.key }}') ? 'hit' : 'miss')"><i class="cell-src">{{ c.source }}</i>{% if c.path %}<span>{{ c.shown }}</span><small>was {{ c.from }}</small>{% else %}<span class="dim">Not in this log</span>{% endif %}</span>{% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="answer" aria-live="polite">
+      <template x-if="cur"><div>
+        <p><strong x-text="`${cur.hits.length} of 4 sources match`"></strong> with one search: <code x-text="cur.query"></code></p>
+        <p class="muted">Without OCSF you would search each tool its own way: <template x-for="(n, i) in cur.names.filter(n => n.name)" :key="n.source"><span><span x-text="(i ? ', ' : '') + n.name"></span> <span x-text="`(${n.source})`"></span></span></template>.</p>
+      </div></template>
+    </div>
+  </section>
+</div>
+{% endblock %}

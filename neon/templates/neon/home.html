@@ -1,0 +1,96 @@
+{% extends 'neon/base.html' %}
+{% load static %}
+{% block head %}
+  <link rel="stylesheet" href="{% static 'neon/css/mappicture.css' %}?v={{ asset_v }}">
+  <link rel="stylesheet" href="{% static 'neon/css/home.css' %}?v={{ asset_v }}">
+  <script src="{% static 'neon/js/home.js' %}?v={{ asset_v }}" defer></script>
+{% endblock %}
+{% block main %}
+{{ page_data|json_script:"home-data" }}
+<div class="page reader pic-colours" x-data="reader()" @keydown.escape="unpick()">
+  <header class="read-head">
+    <h1>Turn a log into OCSF</h1>
+    <p class="purpose">Every tool has its own words for the same things. OCSF gives them one name each.</p>
+    <div class="tries" role="group" aria-label="Logs to try">
+      {% for t in tries %}<button type="button" :aria-pressed="current === '{{ t.key }}'" aria-pressed="false" @click="use('{{ t.key }}')">{{ t.label }}</button>{% endfor %}
+      <button type="button" class="own" :aria-pressed="current === ''" aria-pressed="false" @click="own()">Paste your own</button>
+    </div>
+  </header>
+
+  <div class="bench" x-ref="bench" :class="picked && 'placing'">
+    <svg class="wires" aria-hidden="true" x-ref="wires"></svg>
+
+    <section class="slab" aria-label="The log">
+      <div class="slab-scroll" :class="text.length < 260 && 'big'" x-ref="scroll" @scroll="wire()">
+        <div class="write">
+          <pre aria-hidden="true" x-ref="paint"></pre>
+          <textarea x-ref="text" aria-label="Log text. Edit it or paste your own." spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="10000" placeholder="Paste one log here"
+                    @input="typed()" @select="grab()" @pointermove="over($event)" @pointerleave="hot = ''"></textarea>
+        </div>
+      </div>
+      <div class="left-over" x-show="r.left.length" x-cloak>
+        <p>Not placed yet. Drag a piece onto the picture, or click it.</p>
+        <div class="bits">
+          <template x-for="b in r.left.slice(0, 12)" :key="b.start"><button type="button" class="bit" draggable="true" :aria-pressed="!!picked && picked.start === b.start" @click="pick(b)" @dragstart="$event.dataTransfer.setData('text/plain', b.text); pick(b, true)" @dragend="target || unpick()"><i x-text="b.key" x-show="b.key"></i><span x-text="b.text"></span></button></template>
+          <span class="more-bits" x-show="r.left.length > 12" x-text="`and ${r.left.length - 12} more`"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="shape" aria-label="The same log in OCSF">
+      <div class="shape-bar">
+        <label for="log-type">Log type</label>
+        <select id="log-type" x-ref="type" @change="setType($event.target.value)">
+          <option value="" x-text="r.detected || !chosen ? 'Choose one' : 'Work it out'">Choose one</option>
+          {% for cat, items in types %}<optgroup label="{{ cat }}">{% for name, label in items %}<option value="{{ name }}">{{ label }}</option>{% endfor %}</optgroup>{% endfor %}
+        </select>
+        <span class="chip" x-show="r.entity && !r.problems.length" x-cloak><svg class="i"><use href="#i-check"/></svg><span x-text="`Valid OCSF ${version}`"></span></span>
+        <span class="chip chip-warn" x-show="r.entity && r.problems.length" x-cloak><svg class="i"><use href="#i-damage"/></svg><span x-text="neonCount(r.problems.length, 'thing') + ' missing'"></span></span>
+      </div>
+      <div class="pic-scene" x-ref="scene">
+        <svg class="pic-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" x-ref="spokes"></svg>
+        <template x-if="r.entity"><button type="button" class="hub" :class="{ on: hot === 'self' }" data-part="self" @click="aim('self')" @pointerenter="hot = 'self'" @pointerleave="hot = ''" @focus="hot = 'self'" @blur="hot = ''"
+                @dragover.prevent="hot = 'self'" @drop.prevent="aim('self')">
+          <span class="disc"><svg class="i"><use :href="'#i-' + r.icon"/></svg></span>
+          <span class="hub-text"><b x-text="r.label"></b><span :class="{ 'tone-err': result === 'Failure' }" x-text="result"></span></span></button></template>
+        <template x-for="p in parts" :key="r.entity + p.field">
+          <button type="button" class="pic-part" :data-part="p.field" :class="['z-' + p.zone, p.values.length ? 'full' : 'empty', hot === p.field && 'on', waiting[p.field] && 'wait']" :style="`left:${p.x}%;top:${p.y}%`"
+                  @click="aim(p.field)" @pointerenter="hot = p.field" @pointerleave="hot = ''" @focus="hot = p.field" @blur="hot = ''" @dragover.prevent="hot = p.field" @drop.prevent="aim(p.field)">
+            <span class="disc"><svg class="i"><use :href="'#i-' + p.icon"/></svg></span>
+            <span class="under"><b x-text="p.caption"></b><span class="val" x-text="p.main || (p.field === 'metadata' ? 'Added for you' : 'not in this log')"></span></span></button>
+        </template>
+        <p class="blank" x-show="!r.entity" x-cloak x-text="text.trim() ? 'This does not look like a log type I know. Choose the type above and place the pieces yourself.' : 'Paste a log on the left. JSON, XML, CEF, key=value, web server and syslog lines all work.'"></p>
+      </div>
+      <div class="say" aria-live="polite">
+        <template x-if="picked && !target"><div class="say-row"><p>Where does <mark x-text="short(picked.text)"></mark> belong? Click a part of the picture.</p><button type="button" class="btn btn-sm" @click="unpick()">Cancel</button></div></template>
+        <template x-if="picked && target"><div class="pop"><p>Which field of <b x-text="aimed.caption"></b> is <mark x-text="short(picked.text)"></mark>?</p>
+          <div class="choices"><template x-for="f in aimed.free" :key="f.path"><button type="button" class="btn btn-sm" @click="put(f.path)" x-text="f.caption"></button></template><button type="button" class="link-btn" @click="unpick()">Cancel</button></div></div></template>
+        <template x-if="!picked && target"><div class="say-row"><div class="held">
+            <template x-for="v in aimed.values" :key="v.path"><span><code x-text="v.path"></code> <b x-text="v.shown"></b></span></template>
+            <span x-show="!aimed.values.length" x-text="target === 'metadata' ? `Says which OCSF version and which product this came from. OCSF asks for it on every record.` : `This log says nothing about ${aimed.caption}. Select some text in the log to put it here.`"></span>
+          </div><div class="row"><a class="btn btn-sm" x-show="aimed.type" :href="'/map/?focus=' + aimed.type">See on the map</a><button type="button" class="btn btn-sm" @click="unpick()">Close</button></div></div></template>
+        <template x-if="!picked && !target"><div class="say-row"><p class="sentence" x-text="error || r.problems.join(' ') || r.sentence || (r.entity ? 'Click a part to see its fields.' : '')"></p>
+          <button type="button" class="btn btn-primary" x-show="r.entity && !savedUrl" :disabled="saving || !!r.problems.length" @click="save()">Save as a record</button>
+          <a class="btn" x-show="savedUrl" :href="savedUrl">Open the record</a></div></template>
+      </div>
+    </section>
+  </div>
+
+  <section class="names" x-show="r.rows.length" x-cloak aria-labelledby="names-h">
+    <div class="names-head"><h2 id="names-h">What each value is called</h2>
+      <div class="seg"><button type="button" :aria-pressed="view === 'names'" @click="view = 'names'">Names</button><button type="button" :aria-pressed="view === 'json'" @click="view = 'json'">OCSF JSON</button></div>
+      <button type="button" class="btn btn-sm" x-show="view === 'json'" @click="copy()" x-text="copied ? 'Copied' : 'Copy'"></button></div>
+    <div class="table-wrap" x-show="view === 'names'"><table class="table">
+      <thead><tr><th>In this log</th><th>In OCSF</th><th>Stored as</th><th>Other tools call it</th><th><span class="sr-only">Take out</span></th></tr></thead>
+      <tbody><template x-for="v in r.rows" :key="v.path"><tr :class="'z-' + zoneOf(v.part)" @pointerenter="hot = v.part" @pointerleave="hot = ''">
+        <td><code class="was" x-text="v.source.split('.').pop()" x-show="v.source"></code> <span class="data" x-text="short(v.raw)"></span></td>
+        <td><code class="now" x-text="v.path"></code></td>
+        <td><span x-text="v.shown"></span> <span class="muted small" x-show="v.note" x-text="`(${v.note})`"></span></td>
+        <td class="muted data" x-text="v.also.join(', ')"></td>
+        <td><button type="button" class="link-btn" @click="take(v)" :aria-label="`Take ${v.path} out`">Take out</button></td></tr></template></tbody>
+    </table></div>
+    <pre class="json" tabindex="0" x-show="view === 'json'" x-text="JSON.stringify(r.record, null, 2)"></pre>
+  </section>
+  <p class="muted small fine">The logs to try are made up. The translation is checked against the real OCSF schema, and nothing is stored until you save it.</p>
+</div>
+{% endblock %}
