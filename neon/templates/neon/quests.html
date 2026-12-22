@@ -1,0 +1,21 @@
+{% extends 'neon/base.html' %}
+{% load neon_tags %}
+{% block say %}Job Board: {{ page.paginator.count|count_noun:'event,events' }} logged.{% endblock %}
+{% block purpose %}Everything you've done, newest first: saves, edits, deletes, blocked saves and unlocks.{% endblock %}
+{% block content %}
+<section class="panel"><div class="in">
+  {% for q in page.object_list %}{% include 'neon/partials/quest_item.html' %}
+  {% empty %}
+    <div class="empty"><span class="glyph"><svg class="i"><use href="#i-quest"/></svg></span>
+      <h2>Your quest log is empty</h2><p>Save your first entry and it shows up here. Mission 0 is the quickest way to start.</p>
+      <a class="btn btn-primary btn-cta" href="{% url 'neon:mission_new' 'user' %}?tutorial=1"><svg class="i"><use href="#i-flag"/></svg>Start Mission 0</a></div>
+  {% endfor %}
+  {% if page.has_other_pages %}
+  <nav class="pager" aria-label="Pages">
+    {% if page.has_previous %}<a class="btn btn-sm" href="?page={{ page.previous_page_number }}">Newer</a>{% endif %}
+    <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a class="btn btn-sm" href="?page={{ page.next_page_number }}">Older</a>{% endif %}
+  </nav>
+  {% endif %}
+</div></section>
+{% endblock %}

@@ -1,0 +1,195 @@
+{% extends 'neon/base.html' %}
+{% load neon_tags %}
+{% block body_class %}layout-full is-city{% endblock %}
+{% block world_mode %}city{% endblock %}
+{% block say %}Jacking in… link stable. Lantern Reach is online.{% endblock %}
+
+{% block main %}
+{{ feed_json|json_script:"feed-data" }}
+<div class="city" x-data="cityHub()" data-no-power>
+  <header class="city-head">
+    <nav class="crumbs" aria-label="Breadcrumb"><span aria-current="page">City</span></nav>
+    <h1>Lantern Reach <span class="ocsf-name">OCSF Neon city</span></h1>
+    <p class="purpose">Your security data as a city. Each lit tower is a part of the app: pick one, or press its number, to travel there.</p>
+  </header>
+
+  <div class="city-telemetry telemetry" aria-hidden="true">
+    <span>sector 07 // oriel-kade grid</span>
+    <span>schema ocsf {{ hud.version }}</span>
+    <span>rain 82% // visibility low</span>
+    <span x-text="clock">--:--:--</span>
+  </div>
+
+  <ol class="locs" aria-label="Districts">
+    {% for l in locations %}
+    <li>
+      <a class="loc" href="{{ l.url }}" data-i="{{ l.i }}" data-key="{{ l.key }}"
+         @mouseenter="hover({{ l.i }})" @mouseleave="hover(-1)" @focus="hover({{ l.i }})" @blur="hover(-1)" @click="travel($event, {{ l.i }})">
+        <span class="loc-card">
+          <span class="loc-top"><kbd class="loc-key">{{ l.i|add:1 }}</kbd><span class="loc-name">{{ l.name }}</span></span>
+          <span class="loc-place">{{ l.place }} <span class="ocsf-name">{{ l.ocsf }}</span></span>
+          <span class="loc-stat" data-stat="{{ l.key }}">{{ l.stat }}</span>
+          <span class="loc-about">{{ l.about }}</span>
+        </span>
+        <span class="loc-stem" aria-hidden="true"></span>
+      </a>
+    </li>
+    {% endfor %}
+  </ol>
+
+  <section class="panel city-feed" aria-labelledby="feed-title">
+    <div class="in">
+      <div class="panel-title">
+        <h2 id="feed-title">Live feed <span class="ocsf-name">quest log</span></h2>
+        <span class="telemetry"><span class="live-dot" aria-hidden="true"></span>polling every 6 s</span>
+      </div>
+      <ul class="feed-list" aria-live="polite">
+        <template x-for="it in items" :key="it.id">
+          <li class="feed-item" :class="['k-' + it.tone, replayId === it.id ? 'replay' : '', it.fresh ? 'fresh' : '']">
+            <span class="feed-ic" aria-hidden="true"><svg class="i"><use :href="'#i-' + icon(it)"/></svg></span>
+            <span class="feed-body">
+              <span class="feed-title"><span x-text="it.verb"></span>
+                <template x-if="it.url"><a :href="it.url" x-text="it.label"></a></template>
+                <template x-if="!it.url"><span x-text="it.label"></span></template>
+              </span>
+              <span class="feed-meta"><span x-text="it.caption ? it.friendly + ': ' + it.caption : ''"></span><span class="demo-tag" x-show="it.demo">demo</span><span class="demo-tag replay-tag" x-show="replayId === it.id">replay</span></span>
+            </span>
+            <time :datetime="it.iso" x-text="it.ago"></time>
+          </li>
+        </template>
+      </ul>
+      <div class="empty" x-show="!items.length" x-cloak style="padding:22px 10px">
+        <p>The city is quiet: nothing has been saved yet. Start Mission 0 to add your first entry, or load demo traffic with <code>python manage.py seed_demo</code>.</p>
+        <a class="btn btn-cta" href="{% url 'neon:mission_new' 'user' %}?tutorial=1"><svg class="i"><use href="#i-flag"/></svg>Start Mission 0</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel city-status" aria-labelledby="status-title">
+    <div class="in">
+      <div class="panel-title"><h2 id="status-title">District status</h2><span class="telemetry">db {{ hud.db }}</span></div>
+      <dl class="readout">
+        <div><dt>Log entries</dt><dd class="num" x-text="n.logs">{{ numbers.logs }}</dd></div>
+        <div><dt>Component entries</dt><dd class="num" x-text="n.components">{{ numbers.components }}</dd></div>
+        <div><dt>Component types in use</dt><dd class="num"><span x-text="n.component_kinds_used">{{ numbers.component_kinds_used }}</span><small>/{{ numbers.component_kinds }}</small></dd></div>
+        <div><dt>Blocked saves</dt><dd class="num" :class="n.blocked && 'tone-err'" x-text="n.blocked">{{ numbers.blocked }}</dd></div>
+      </dl>
+      <div class="spark" role="img" aria-label="Entries written per hour over the last 24 hours">
+        {% for v in hourly %}<i style="height:{% widthratio v hourly_max 100 %}%" {% if v %}class="on"{% endif %}></i>{% endfor %}
+      </div>
+      <div class="spark-axis telemetry"><span>24 h ago</span><span>entries / hour</span><span>now</span></div>
+    </div>
+  </section>
+
+  <div class="chatter" aria-label="City chatter, simulated">
+    <span class="chatter-lbl">Chatter <span class="dim">(simulated)</span></span>
+    <div class="chatter-track" aria-hidden="true"><div class="chatter-run" x-html="chatterHtml"></div></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ request.csp_nonce }}">
+document.addEventListener('alpine:init', () => {
+  // Simulated city chatter: atmosphere only, always labelled "simulated" on screen.
+  const CHATTER = [
+    'relay 3 holding at 412 pkt/s', 'patrol drone K-7 docking at Ops Spire', 'rain front moving east, 14 km/h',
+    'night market power draw 2.1 MW', 'tram line 4 running 3 min late', 'Kade Bank tower lights cycling',
+    'harbour fog index 0.82', 'drone port 9: 6 arrivals queued', 'grid sector 07 load nominal',
+    'street cam 112 back online', 'billboard feed swapped on Hotel Nova', 'coolant temp ok at relay mast',
+  ];
+  const ICON = { create: 'plus', update: 'edit', delete: 'trash', fail: 'damage', achievement: 'trophy', tutorial: 'flag', map: 'map', import: 'download' };
+  const LOC_KEYS = ['components', 'logs', 'hud', 'map', 'quests', 'achievements'];
+  const plural = (n, one, many) => window.neonCount(n, one, many);
+
+  Alpine.data('cityHub', () => ({
+    items: [], latest: 0, replayId: null, clock: '', n: {}, focused: -1, near: [],
+    chatterHtml: '',
+    init() {
+      const data = JSON.parse(document.getElementById('feed-data').textContent);
+      this.items = data.items; this.latest = data.latest;
+      this.n = { logs: {{ numbers.logs }}, components: {{ numbers.components }}, component_kinds_used: {{ numbers.component_kinds_used }}, blocked: {{ numbers.blocked }} };
+      const line = CHATTER.map(c => `<span>${c}</span>`).join('');
+      this.chatterHtml = line + line;
+      const tick = () => { const d = new Date(); this.clock = d.toTimeString().slice(0, 8) + ' local'; };
+      tick(); setInterval(tick, 1000);
+      this.track();
+      this.poll = setInterval(() => { if (!document.hidden) this.fetchNew(); }, 6000);
+      this.replayTimer = setInterval(() => { if (!document.hidden) this.replay(); }, 7000);
+      setTimeout(() => this.replay(), 2200);
+      window.addEventListener('keydown', (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey || /^(input|textarea|select)$/i.test(e.target.tagName)) return;
+        if (Alpine.store('palette').open || Alpine.store('ui').keys) return;
+        const k = Number(e.key);
+        if (k >= 1 && k <= 6) { e.preventDefault(); this.travel(null, k - 1); }
+      });
+    },
+    icon(it) { return ICON[it.kind] || 'quest'; },
+
+    // Markers ride on their towers (parallax) and respond as the cursor comes near.
+    track() {
+      const w = window.neonWorld;
+      const locs = [...this.$root.querySelectorAll('.loc')];
+      const narrow = () => window.matchMedia('(max-width: 860px)').matches;
+      if (!w) return;
+      this.$root.classList.add('tracked');
+      w.onFrame((anchors, t, mouse) => {
+        if (narrow()) return;
+        const mx = (mouse.tx + 1) / 2 * window.innerWidth, my = (mouse.ty + 1) / 2 * window.innerHeight;
+        locs.forEach((el, i) => {
+          const a = anchors[i];
+          el.style.transform = `translate(${a.x.toFixed(1)}px, ${a.y.toFixed(1)}px)`;
+          const d = Math.hypot(mx - a.x, my - (a.y - 60));
+          el.style.setProperty('--near', Math.max(0, 1 - d / 320).toFixed(2));
+        });
+      });
+    },
+    hover(i) {
+      this.focused = i;
+      window.neonWorld && window.neonWorld.focus(i);
+      if (i >= 0) window.neonSound && window.neonSound('blip');
+    },
+    async travel(e, i) {
+      const el = this.$root.querySelectorAll('.loc')[i];
+      if (!el) return;
+      if (e && (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey)) return;
+      if (e) e.preventDefault();
+      this.hover(i);
+      window.neonSay && window.neonSay(`Travelling to ${el.querySelector('.loc-place').firstChild.textContent.trim()}…`);
+      window.neonSound && window.neonSound('click');
+      if (window.neonWorld) await window.neonWorld.travel(i);
+      window.location.href = el.getAttribute('href');
+    },
+
+    // Real data: new quest-log events fly in from the Ops Spire to their district.
+    async fetchNew() {
+      const r = await window.neonApi('/hud-api/feed/?after=' + this.latest);
+      if (!r.ok) return;
+      Object.assign(this.n, r.data.numbers);
+      const n = r.data.numbers;
+      const set = (k, v) => { const el = this.$root.querySelector(`[data-stat="${k}"]`); if (el) el.textContent = v; };
+      set('logs', plural(n.logs, 'entry', 'entries')); set('components', plural(n.components, 'entry', 'entries'));
+      set('hud', plural(n.total, 'entry', 'entries') + ' in all'); set('quests', plural(n.quests, 'event'));
+      set('achievements', `${n.achievements} of ${n.achievements_total} unlocked`);
+      const fresh = r.data.items.filter(it => it.id > this.latest).reverse();
+      fresh.forEach((it, k) => setTimeout(() => {
+        it.fresh = true;
+        this.items.unshift(it); this.items = this.items.slice(0, 12);
+        this.latest = Math.max(this.latest, it.id);
+        window.neonWorld && window.neonWorld.packet(2, it.loc, it.tone === 'err' ? 'red' : it.tone === 'warn' ? 'yellow' : 'cyan');
+        const what = it.kind === 'create' && it.caption ? `New ${it.caption} detected: ${it.label}` : `${it.verb}: ${it.label}`;
+        window.neonSay && window.neonSay(what, it.tone === 'ok' ? '' : it.tone);
+      }, k * 900));
+    },
+    // Ambient life from real records: replay one recent event along its route (labelled "replay").
+    replay() {
+      const pool = this.items.filter(it => it.id !== this.replayId);
+      if (!pool.length) return;
+      const it = pool[Math.floor(Math.random() * Math.min(pool.length, 10))];
+      this.replayId = it.id;
+      window.neonWorld && window.neonWorld.packet(it.loc, 2, it.tone === 'err' ? 'red' : it.tone === 'warn' ? 'yellow' : it.kind === 'create' && it.friendly === 'Log' ? 'magenta' : 'cyan');
+    },
+  }));
+});
+</script>
+{% endblock %}

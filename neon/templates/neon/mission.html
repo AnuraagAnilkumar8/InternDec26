@@ -1,0 +1,50 @@
+{% extends 'neon/base.html' %}
+{% load static %}
+{% block h1 %}{% if pk %}Edit{% else %}New{% endif %} {{ ent.caption }} entry <span class="ocsf-name">{{ singular }}: {{ ent.name }}</span>{% endblock %}
+{% block purpose %}{% if pk %}Change this entry step by step. Nothing is saved until you press Save changes.{% else %}A mission in a few short steps. Fill the required fields to raise integrity to 100%, then save.{% endif %}{% endblock %}
+{% block say %}Mission briefing loaded. Fill the required fields to restore integrity.{% endblock %}
+{% block head %}<script src="{% static 'neon/js/mission.js' %}?v={{ asset_v }}" defer></script>{% endblock %}
+
+{% block content %}
+{{ config|json_script:"mission-config" }}
+<div x-data="mission(JSON.parse(document.getElementById('mission-config').textContent))">
+  {% if tutorial %}
+  <div class="tutorial mb-5" role="note" aria-label="Mission 0 tutorial">
+    <svg class="i"><use href="#i-flag"/></svg>
+    <div>
+      <strong>Mission 0</strong>
+      <p x-show="!current.review">A User needs a <b>Name</b> or a <b>Unique ID</b>. Type a name like <span class="mono">ada.l</span> and watch the integrity bar fill. Recommended fields (◇) are optional, but they give a better record. Then press <b>Next</b>.</p>
+      <p x-show="current.review" x-cloak>Review: red items block saving, yellow ones are advice. Press <b>Save entry</b> to clear Mission 0 and unlock your first achievements.</p>
+    </div>
+  </div>
+  {% endif %}
+
+  {% include 'neon/partials/mission_body.html' %}
+
+  <!-- Paste OCSF JSON -->
+  <div class="overlay" x-show="importOpen" x-cloak @keydown.escape="importOpen = false" @click.self="importOpen = false" role="dialog" aria-modal="true" aria-labelledby="imp-title">
+    <div class="modal-box wide"><div class="in">
+      <h2 id="imp-title">Paste OCSF JSON</h2>
+      <p class="muted">Paste one {{ ent.caption }} record. Linked parts (a nested user, endpoint or metadata) are created for you when you save.</p>
+      <textarea class="inp" style="min-height:260px" x-model="importText" placeholder='{"activity_id": 1, "user": {"name": "ada.l"}}' aria-label="OCSF JSON"></textarea>
+      <p class="field-msg err" x-show="importError"><svg class="i"><use href="#i-damage"/></svg><span x-text="importError"></span></p>
+      <div class="row justify-end"><button class="btn btn-ghost" type="button" @click="importOpen = false">Cancel</button>
+        <button class="btn btn-primary" type="button" @click="applyImport()"><svg class="i"><use href="#i-download"/></svg>Load into mission</button></div>
+    </div></div>
+  </div>
+</div>
+
+<!-- Sub-missions: create a linked Component without leaving this mission -->
+<template x-for="s in $store.subs.stack" :key="s.token">
+  <div class="overlay" role="dialog" aria-modal="true" :aria-label="'New ' + s.caption">
+    <div class="modal-box wide" x-data="mission({ entity: s.entity, embedded: true, token: s.token, parentToken: s.parentToken, field: s.field })" @keydown.escape.stop="cancel()">
+      <div class="in">
+        <div class="flex justify-between items-center gap-3"><h2><span x-text="'New ' + s.caption"></span> <span class="ocsf-name" x-text="'Component: ' + s.entity"></span></h2>
+          <button class="btn btn-sm btn-ghost" type="button" @click="cancel()" aria-label="Close">×</button></div>
+        <p class="muted">Side mission: save it and it's linked straight into the form underneath.</p>
+        {% include 'neon/partials/mission_body.html' %}
+      </div>
+    </div>
+  </div>
+</template>
+{% endblock %}

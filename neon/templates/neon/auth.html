@@ -1,0 +1,60 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en" class="fx-off">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="{% static 'neon/favicon.svg' %}" type="image/svg+xml">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{ title }} | OCSF Neon</title>
+  <link rel="stylesheet" href="{% static 'neon/css/neon.css' %}?v={{ asset_v }}">
+</head>
+<body class="auth-page">
+  {% include 'neon/partials/icons.html' %}
+  <main class="auth-wrap" id="main">
+    <div class="auth-brand"><svg class="i"><use href="#i-logo"/></svg>OCSF <span>NEON</span></div>
+    <section class="panel accent auth-card" aria-labelledby="auth-title"><div class="in">
+      {% if mode == 'login' %}
+        <h1 id="auth-title">Sign in</h1>
+        <p class="muted">Jack in to Lantern Reach. Only signed-in operators can see or change entries.</p>
+        {% if lockout %}
+          <p class="field-msg err" role="alert"><svg class="i"><use href="#i-damage"/></svg>Damage: {{ lockout }}</p>
+        {% elif form.non_field_errors %}
+          <p class="field-msg err" role="alert"><svg class="i"><use href="#i-damage"/></svg>Damage: wrong username or password. Check both and try again.</p>
+        {% endif %}
+        <form method="post" novalidate>{% csrf_token %}
+          <input type="hidden" name="next" value="{{ next }}">
+          <label class="auth-field"><span>Username</span>
+            <input class="inp" type="text" name="username" autocomplete="username" autocapitalize="none" required autofocus value="{{ form.username.value|default:'' }}"></label>
+          <label class="auth-field"><span>Password</span>
+            <input class="inp" type="password" name="password" autocomplete="current-password" required></label>
+          <button class="btn btn-primary btn-lg auth-go" type="submit"><svg class="i"><use href="#i-lock"/></svg>Sign in</button>
+        </form>
+      {% elif mode == 'setup' %}
+        <h1 id="auth-title">Create your account</h1>
+        <p class="muted">First run: there are no accounts yet. This one becomes the owner, and can also use Admin. This page only opens on the computer running the app.</p>
+        {% if form.errors %}
+          <p class="field-msg err" role="alert"><svg class="i"><use href="#i-damage"/></svg>Damage: fix the fields marked below.</p>
+        {% endif %}
+        <form method="post" novalidate>{% csrf_token %}
+          <label class="auth-field"><span>Username</span>
+            <input class="inp" type="text" name="username" autocomplete="username" autocapitalize="none" required autofocus value="{{ form.username.value|default:'' }}"></label>
+          {% for e in form.username.errors %}<p class="field-msg err"><svg class="i"><use href="#i-damage"/></svg>{{ e }}</p>{% endfor %}
+          <label class="auth-field"><span>Password</span>
+            <input class="inp" type="password" name="password1" autocomplete="new-password" required></label>
+          {% for e in form.password1.errors %}<p class="field-msg err"><svg class="i"><use href="#i-damage"/></svg>{{ e }}</p>{% endfor %}
+          <p class="dim auth-hint">At least 8 characters, not too common, not all numbers, and not like your username.</p>
+          <label class="auth-field"><span>Password again</span>
+            <input class="inp" type="password" name="password2" autocomplete="new-password" required></label>
+          {% for e in form.password2.errors %}<p class="field-msg err"><svg class="i"><use href="#i-damage"/></svg>{{ e }}</p>{% endfor %}
+          <button class="btn btn-primary btn-lg auth-go" type="submit"><svg class="i"><use href="#i-check"/></svg>Create account and sign in</button>
+        </form>
+      {% else %}
+        <h1 id="auth-title">Setup needed</h1>
+        <p class="field-msg warn"><svg class="i"><use href="#i-warn"/></svg>Warning: this app has no accounts yet.</p>
+        <p class="muted">For safety, the first account can only be created on the computer running the app. Open it there at http://127.0.0.1:8000/ and create the account, then sign in here.</p>
+      {% endif %}
+    </div></section>
+    <p class="dim auth-foot">OCSF {{ hud.version }} // sessions end after 12 hours</p>
+  </main>
+</body>
+</html>

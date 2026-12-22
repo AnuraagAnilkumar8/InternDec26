@@ -1,0 +1,156 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="{% static 'neon/favicon.svg' %}" type="image/svg+xml">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Booting | OCSF Neon</title>
+  <script nonce="{{ request.csp_nonce }}">
+    (function () {
+      var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var saved = localStorage.getItem('neon.fx');            /* 'full' | 'calm' | 'off' (old builds: '1' / '0') */
+      if (saved === '1') saved = 'full'; else if (saved === '0') saved = 'off';
+      var level = (saved === 'full' || saved === 'calm' || saved === 'off') ? saved : (reduce ? 'off' : 'full');
+      document.documentElement.classList.add(level === 'off' ? 'fx-off' : 'fx-on', 'fx-' + level);
+    })();
+  </script>
+  <link rel="stylesheet" href="{% static 'neon/css/neon.css' %}?v={{ asset_v }}">
+</head>
+<body>
+  {% include 'neon/partials/icons.html' %}
+  <div class="boot" id="boot" role="main">
+    <div class="boot-static" aria-hidden="true"></div>
+    <div class="boot-tear" aria-hidden="true"></div>
+    <div class="boot-vignette" id="vignette" aria-hidden="true"></div>
+
+    <div class="boot-core">
+      <div class="boot-warning" id="warning">
+        <svg class="i" id="warn-icon"><use href="#i-damage"/></svg>
+        <div>
+          <div class="t" id="warn-title">SYSTEM INTEGRITY LOW</div>
+          <div class="s" id="warn-sub">Repairing: loading the schema and the database.</div>
+        </div>
+      </div>
+      <div class="boot-bar" role="progressbar" aria-label="Boot progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="bar">
+        <div class="boot-fill" id="fill"></div>
+      </div>
+      <ol class="boot-steps" id="steps" aria-live="polite">
+        <li data-step="schema"><span class="st">[wait]</span><span class="lbl">Reading OCSF schema…</span></li>
+        <li data-step="link"><span class="st">[wait]</span><span class="lbl">Linking objects…</span></li>
+        <li data-step="db"><span class="st">[wait]</span><span class="lbl">Database online</span></li>
+      </ol>
+      <div class="row" id="fail-actions" hidden>
+        <button class="btn btn-sm" type="button" id="retry">Retry</button>
+        <a class="btn btn-sm btn-ghost" href="{% url 'neon:city' %}">Continue anyway</a>
+      </div>
+    </div>
+
+    <div class="boot-version" id="ver">OCSF Neon</div>
+    <a class="btn btn-sm boot-skip" id="skip" href="{% url 'neon:city' %}" hidden>Skip intro</a>
+  </div>
+
+  <script src="{% static 'neon/vendor/gsap.min.js' %}"></script>
+  <script nonce="{{ request.csp_nonce }}">
+  (function () {
+    'use strict';
+    const NEXT = '{% url "neon:city" %}';
+    const fxOff = document.documentElement.classList.contains('fx-off');
+    const $ = (id) => document.getElementById(id);
+    if (localStorage.getItem('neon.booted') === '1') $('skip').hidden = false;
+
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    const getJson = async (url) => { const r = await fetch(url, { headers: { Accept: 'application/json' } }); if (!r.ok) throw new Error(url + ' answered ' + r.status); return r.json(); };
+
+    // Colour journey: red (damaged) -> cyan (healed). t in [0, 1].
+    function heal(t) {
+      const mix = (a, b) => Math.round(a + (b - a) * t);
+      const r = mix(255, 0), g = mix(30, 229), b = mix(50, 255);
+      const col = `rgb(${r},${g},${b})`;
+      const vig = `inset 0 0 ${mix(220, 160)}px ${mix(70, 30)}px rgba(${r},${g},${b},${(0.65 - t * 0.3).toFixed(2)})`;
+      $('bar').style.borderColor = `rgba(${r},${g},${b},.55)`;
+      $('warn-sub').style.color = `rgb(${mix(255, 140)},${mix(138, 244)},${mix(149, 255)})`;
+      if (window.gsap && !fxOff) {
+        gsap.to('#vignette', { boxShadow: vig, duration: 0.6 });
+        gsap.to('#fill', { backgroundColor: col, duration: 0.6 });
+      } else {
+        $('vignette').style.boxShadow = vig; $('fill').style.backgroundColor = col;
+      }
+    }
+    /** Resolves once the bar has actually reached pct (so 100% is visible before "restored"). */
+    function fill(pct) {
+      $('bar').setAttribute('aria-valuenow', String(pct));
+      if (window.gsap && !fxOff) return new Promise(r => gsap.to('#fill', { width: pct + '%', duration: 0.55, ease: 'power2.out', onComplete: r }));
+      $('fill').style.width = pct + '%';
+      return Promise.resolve();
+    }
+    function mark(step, state, text) {
+      const li = document.querySelector(`[data-step="${step}"]`);
+      li.className = state;
+      li.querySelector('.st').textContent = { run: '[....]', done: '[ OK ]', fail: '[FAIL]' }[state];
+      if (text) li.querySelector('.lbl').textContent = text;
+    }
+
+    async function run() {
+      $('fail-actions').hidden = true;
+      heal(0); fill(4);
+      let meta, graph, cats;
+      try {
+        mark('schema', 'run');
+        const t0 = performance.now();
+        meta = await getJson('/api/meta/');
+        await sleep(Math.max(0, 650 - (performance.now() - t0)));
+        if (meta.ocsf_version !== meta.pinned_version) throw new Error(`Schema ${meta.ocsf_version} differs from pinned ${meta.pinned_version}`);
+        $('ver').textContent = `OCSF ${meta.ocsf_version} pinned`;
+        mark('schema', 'done', `Read OCSF schema ${meta.ocsf_version}: ${meta.logs} Logs, ${meta.components} Components`);
+        fill(36); heal(0.3);
+
+        mark('link', 'run');
+        const t1 = performance.now();
+        graph = await getJson('/api/graph/');
+        await sleep(Math.max(0, 650 - (performance.now() - t1)));
+        mark('link', 'done', `Linked objects: ${graph.edges.length} connections`);
+        fill(70); heal(0.65);
+
+        mark('db', 'run', 'Bringing database online…');
+        const t2 = performance.now();
+        cats = await getJson('/api/categories/');
+        await sleep(Math.max(0, 550 - (performance.now() - t2)));
+        if (meta.database !== 'online') throw new Error('Database is offline');
+        mark('db', 'done', `Database online: ${meta.total_entries} ${meta.total_entries === 1 ? 'entry' : 'entries'}`);
+        heal(1);
+        await fill(100);
+      } catch (err) {
+        const running = document.querySelector('.boot-steps li.run');
+        if (running) mark(running.dataset.step, 'fail', running.querySelector('.lbl').textContent.replace('…', '') + ': ' + err.message);
+        $('warn-sub').textContent = 'Boot stopped. Retry, or continue and check the server.';
+        $('fail-actions').hidden = false;
+        return;
+      }
+
+      // Healed: swap the warning for a calm status, pulse cyan once, then enter the HUD.
+      $('warning').style.color = 'var(--cyan)';
+      $('warn-sub').style.color = 'var(--cyan)';
+      $('bar').style.background = 'rgba(0,229,255,.10)';
+      $('bar').style.borderColor = 'var(--cyan)';
+      $('fill').style.width = '100%';
+      $('warn-icon').innerHTML = '<use href="#i-heal"/>';
+      $('warn-title').textContent = 'INTEGRITY RESTORED';
+      $('warn-sub').textContent = 'All systems online. Entering the city.';
+      localStorage.setItem('neon.booted', '1');
+      if (window.gsap && !fxOff) {
+        gsap.to('.boot-static, .boot-tear', { opacity: 0, duration: 0.4 });
+        await gsap.timeline()
+          .to('#vignette', { boxShadow: 'inset 0 0 260px 90px rgba(0,229,255,.55)', duration: 0.35, ease: 'power2.out' })
+          .to('#vignette', { boxShadow: 'inset 0 0 120px 10px rgba(0,229,255,.0)', duration: 0.6 })
+          .to('#boot', { opacity: 0, duration: 0.35 }, '-=0.15');
+      } else {
+        await sleep(500);
+      }
+      window.location.replace(NEXT);
+    }
+    $('retry').addEventListener('click', run);
+    run();
+  })();
+  </script>
+</body>
+</html>

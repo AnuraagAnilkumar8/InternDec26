@@ -1,0 +1,96 @@
+{% extends 'neon/base.html' %}
+{% load neon_tags %}
+{% block h1 %}HUD <span class="ocsf-name">dashboard</span>{% endblock %}
+{% block say %}Ops Spire online. Category counts refreshed.{% endblock %}
+{% block purpose %}Your base: how many entries each OCSF category holds, what you did recently, and what to do next.{% endblock %}
+{% block actions %}
+  <a class="btn" href="{% url 'neon:map' %}"><svg class="i"><use href="#i-map"/></svg>Open map</a>
+  <a class="btn btn-primary" href="{% url 'neon:entity_index' 'logs' %}"><svg class="i"><use href="#i-plus"/></svg>Add a Log entry</a>
+{% endblock %}
+
+{% block content %}
+{% if not tutorial_done %}
+<section class="panel accent mb-6" x-data="{ hide: localStorage.getItem('neon.m0.hide') === '1' }" x-show="!hide" aria-labelledby="m0-title">
+  <div class="in flex flex-wrap items-center gap-5">
+    <span class="badge-ic" style="color:var(--yellow);background:var(--yellow-soft);border-color:var(--yellow)"><svg class="i"><use href="#i-flag"/></svg></span>
+    <div class="flex-1" style="min-width:240px">
+      <h2 id="m0-title">Mission 0: add your first entry</h2>
+      <p class="muted">A guided 2-minute run. You'll create a User Component, see the integrity bar fill and save it. That's the whole loop.</p>
+    </div>
+    <div class="row">
+      <button class="btn btn-ghost btn-sm" type="button" @click="hide = true; localStorage.setItem('neon.m0.hide', '1')">Not now</button>
+      <a class="btn btn-primary btn-lg btn-cta" href="{% url 'neon:mission_new' 'user' %}?tutorial=1"><svg class="i"><use href="#i-flag"/></svg>Start Mission 0</a>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<section aria-labelledby="cat-title" class="mb-8">
+  <div class="panel-title"><h2 id="cat-title">Categories <span class="ocsf-name">OCSF categories</span></h2>
+    <span class="muted">Each tile counts the entries in its Logs. The busiest Logs show first.</span></div>
+  <div class="tiles">
+    {% for t in tiles %}
+      {% if t.in_scope %}
+      <div class="tile active">
+        <div class="in">
+          <div class="flex items-center justify-between gap-2"><span class="tile-uid">category {{ t.uid }}</span><span class="chip chip-log"><svg class="i"><use href="#i-log"/></svg>{{ t.logs|length }} Log{{ t.logs|length|pluralize }}</span></div>
+          <h3>{{ t.caption }}</h3>
+          <div class="tile-logs">{% for l in t.top_logs %}<a class="link-chip" href="{{ l.url }}">{{ l.caption }} <span class="mono">{{ l.count }}</span></a>{% endfor %}{% if t.more_logs %}<a class="link-chip" href="{{ t.more_url }}">+{{ t.more_logs }} more</a>{% endif %}</div>
+          <div class="tile-count" aria-label="{{ t.count|count_noun:'entry,entries' }}"><span data-count="{{ t.count }}">{{ t.count }}</span><span class="muted" style="font-family:var(--f-title);font-size:1rem;font-weight:600"> entr{{ t.count|pluralize:"y,ies" }}</span></div>
+        </div>
+      </div>
+      {% else %}
+      <div class="tile locked" title="{{ t.description }}">
+        <div class="in">
+          <span class="tile-uid">category {{ t.uid }}</span>
+          <h3>{{ t.caption }}</h3>
+          <div class="tile-count"><svg class="i"><use href="#i-lock"/></svg> Locked: not in scope</div>
+        </div>
+      </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+</section>
+
+<div class="grid-2">
+  <section class="panel" aria-labelledby="q-title">
+    <div class="in">
+      <div class="panel-title"><h2 id="q-title">Quest log</h2><a href="{% url 'neon:quests' %}">See all</a></div>
+      {% for q in quests %}{% include 'neon/partials/quest_item.html' %}
+      {% empty %}
+        <div class="empty"><span class="glyph"><svg class="i"><use href="#i-quest"/></svg></span>
+          <p>Nothing logged yet. Every entry you save, edit or delete shows up here.</p></div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <div class="stack">
+    <section class="panel" aria-labelledby="c-title">
+      <div class="in">
+        <div class="panel-title"><h2 id="c-title">Components <span class="ocsf-name">objects</span></h2><a href="{% url 'neon:entity_index' 'components' %}">All {{ component_kinds }}</a></div>
+        <div class="flex items-end gap-3 mb-3"><span class="tile-count" style="font-size:2rem" data-count="{{ component_total }}">{{ component_total }}</span><span class="muted">{% if component_total == 1 %}entry{% else %}entries{% endif %} across {{ component_kinds }} Component types</span></div>
+        {% for c in top_components %}
+          <div class="flex justify-between py-1" style="border-bottom:1px dashed var(--edge)"><a href="{{ c.url }}">{{ c.caption }}</a><span class="mono">{{ c.count }}</span></div>
+        {% empty %}
+          <p class="muted">No Components yet. They are the building blocks (users, devices, endpoints) that Logs link to.</p>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="a-title">
+      <div class="in">
+        <div class="panel-title"><h2 id="a-title">Achievements</h2><a href="{% url 'neon:achievements' %}">{{ ach_unlocked }} of {{ achievements|length }}</a></div>
+        <div class="flex flex-col gap-3">
+        {% for a in achievements|slice:":4" %}
+          <div class="badge {% if a.unlocked %}won{% endif %}" style="grid-template-columns:40px 1fr">
+            <span class="badge-ic" style="width:40px;height:40px"><svg class="i" style="width:18px;height:18px"><use href="#i-{{ a.icon }}"/></svg></span>
+            <div><strong>{{ a.title }}</strong> <span class="muted mono" style="font-size:.85rem">{% if a.unlocked %}unlocked{% else %}{{ a.progress }}/{{ a.goal }}{% endif %}</span>
+              <div class="meter" style="margin-top:4px"><span style="width:{{ a.percent }}%"></span></div></div>
+          </div>
+        {% endfor %}
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

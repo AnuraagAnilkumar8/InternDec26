@@ -1,0 +1,193 @@
+<div x-show="loading" class="row muted" role="status"><svg class="i" style="color:var(--cyan)"><use href="#i-heal"/></svg>Loading fields…</div>
+<div x-show="loadError" x-cloak class="field-msg err" role="alert"><svg class="i"><use href="#i-damage"/></svg><span x-text="loadError"></span></div>
+
+<template x-if="!loading && !loadError">
+<div class="mission" :class="embedded && 'is-embedded'" :style="embedded ? 'grid-template-columns:1fr' : ''">
+  <!-- Step list -->
+  <nav class="steps" aria-label="Mission steps" x-show="!embedded">
+    <template x-for="(s, i) in steps" :key="s.key">
+      <button type="button" class="step-btn" :class="{ done: stepDone(s), 'has-err': showAll && stepErrors(s) }" :aria-current="i === step ? 'step' : null" @click="go(i)">
+        <span class="n" x-text="i + 1"></span>
+        <span x-text="s.title"></span>
+        <small x-text="showAll && stepErrors(s) ? stepErrors(s) + ' to fix' : (!s.review && stepDone(s) ? 'ok' : '')" :class="showAll && stepErrors(s) ? 'tone-err' : 'tone-ok'"></small>
+      </button>
+    </template>
+  </nav>
+
+  <div class="stack" style="gap:16px">
+    <!-- Integrity bar -->
+    <div class="panel"><div class="in integrity">
+      <div class="integrity-head">
+        <span class="label">Integrity <span class="mono muted" x-text="`${integrity.done}/${integrity.total} required`"></span>
+          <span class="mono dim" x-show="integrity.auto" x-text="`(${integrity.auto} filled in automatically)`" title="Class, category and type ids are set for you from the Log type and the Activity you pick."></span></span>
+        <span class="scan-chip" x-show="checking" x-cloak role="status"><i aria-hidden="true"></i>Scanning</span>
+        <span class="flex-1"></span>
+        <span class="pct" :style="`color:var(--${integrity.tone === 'err' ? 'red' : integrity.tone === 'warn' ? 'yellow' : 'cyan'})`" x-text="integrity.pct + '%'"></span>
+        <span class="chip" :class="{ 'chip-err': integrity.tone === 'err', 'chip-warn': integrity.tone === 'warn' }">
+          <svg class="i"><use :href="integrity.tone === 'err' ? '#i-damage' : integrity.tone === 'warn' ? '#i-warn' : '#i-ok'"/></svg>
+          <span x-text="integrity.tone === 'ok' ? (warnCount ? `OK: ${warnCount} recommended empty` : 'OK: fully intact') : integrity.tone === 'warn' ? 'Warning: almost there' : (integrity.pct >= 100 ? `Damage: ${errorCount} invalid value${errorCount === 1 ? '' : 's'}` : 'Damage: required fields missing')"></span>
+        </span>
+      </div>
+      <div class="segments" :class="['t-' + integrity.tone, integrity.pct >= 100 && !errorCount ? 'full' : '']" role="progressbar" aria-label="Integrity" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="integrity.pct">
+        <template x-for="(on, i) in segments" :key="i"><span :class="on && 'on'"></span></template>
+      </div>
+    </div></div>
+
+    <!-- Step content -->
+    <section class="panel" data-step-panel><div class="in">
+      <div class="flex justify-between items-start gap-4 flex-wrap mb-4">
+        <div>
+          <h2 tabindex="-1" data-step-title><span class="mono dim" x-text="`Step ${step + 1}/${steps.length}`"></span> <span x-text="current.title"></span></h2>
+          <p class="muted" x-text="current.hint"></p>
+        </div>
+        <button class="btn btn-sm btn-ghost" type="button" x-show="!embedded && step === 0" @click="importOpen = true"><svg class="i"><use href="#i-download"/></svg>Paste OCSF JSON</button>
+      </div>
+
+      <div class="fields" x-show="!current.review">
+        <template x-for="f in visibleFields()" :key="f.ocsf">
+          <div class="field-card" :class="{ 'f-err': fieldState(f) === 'err', 'f-warn': fieldState(f) === 'warn', 'f-ok': fieldOk(f) && !fieldState(f) }">
+            <div class="in">
+              <div class="field-top">
+                <label :for="token + '-' + f.ocsf" :id="token + '-l-' + f.ocsf"><span x-text="f.caption"></span> <span class="ocsf-name" x-text="f.ocsf"></span></label>
+                <span class="req" :class="{ 'req-req': f.requirement === 'required', 'req-rec': f.requirement === 'recommended', 'req-opt': f.requirement === 'optional' }"
+                      x-text="isAuto(f) ? '⟳ Auto' : f.requirement === 'required' ? '◆ Required' : f.requirement === 'recommended' ? '◇ Recommended' : '· Optional'"></span>
+              </div>
+              <p class="field-help" x-show="f.description" x-text="f.description.length > 220 ? f.description.slice(0, 217) + '…' : f.description"></p>
+
+              <!-- auto -->
+              <template x-if="widget(f) === 'auto'"><div class="locked-val"><svg class="i"><use href="#i-lock"/></svg><span x-text="autoText(f)"></span></div></template>
+              <!-- text -->
+              <template x-if="widget(f) === 'text'"><input class="inp" type="text" :id="token + '-' + f.ocsf" :value="values[f.ocsf] ?? ''" @input="setText(f, $event.target.value)" @blur="touched[f.ocsf] = true" :maxlength="f.max_len || null" autocomplete="off"></template>
+              <template x-if="widget(f) === 'textarea'"><textarea class="inp" :id="token + '-' + f.ocsf" @input="setText(f, $event.target.value)" @blur="touched[f.ocsf] = true" x-text="values[f.ocsf] ?? ''"></textarea></template>
+              <!-- number -->
+              <template x-if="widget(f) === 'number'"><input class="inp" type="number" :id="token + '-' + f.ocsf" :step="f.base_type === 'float_t' ? 'any' : 1" :min="f.range ? f.range[0] : null" :max="f.range ? f.range[1] : null" :value="values[f.ocsf] ?? ''" @input="setNum(f, $event.target.value)" @blur="touched[f.ocsf] = true"></template>
+              <!-- time -->
+              <template x-if="widget(f) === 'time'">
+                <div class="row"><input class="inp" style="max-width:280px" type="datetime-local" step="1" :id="token + '-' + f.ocsf" :value="timeValue(f)" @change="setTime(f, $event.target.value)">
+                  <button class="btn btn-sm" type="button" @click="now(f)">Use now</button>
+                  <span class="mono dim" x-show="values[f.ocsf]" x-text="values[f.ocsf] + ' ms (your local time)'"></span></div>
+              </template>
+              <!-- bool -->
+              <template x-if="widget(f) === 'bool'">
+                <div class="choice-grid" role="group" :aria-labelledby="token + '-l-' + f.ocsf" style="grid-template-columns:repeat(3,minmax(0,140px))">
+                  <button type="button" class="choice" :aria-pressed="values[f.ocsf] === true" @click="set(f, values[f.ocsf] === true ? null : true)">Yes</button>
+                  <button type="button" class="choice" :aria-pressed="values[f.ocsf] === false" @click="set(f, values[f.ocsf] === false ? null : false)">No</button>
+                  <button type="button" class="choice" :aria-pressed="values[f.ocsf] === undefined || values[f.ocsf] === null" @click="set(f, null)">Not set</button>
+                </div>
+              </template>
+              <!-- enum: big buttons -->
+              <template x-if="widget(f) === 'choices'">
+                <div class="choice-grid" role="group" :aria-labelledby="token + '-l-' + f.ocsf">
+                  <template x-for="c in f.choices" :key="c.value">
+                    <button type="button" class="choice" :aria-pressed="String(values[f.ocsf]) === String(c.value)" @click="pick(f, c.value)" :title="c.description">
+                      <span x-text="c.label"></span><span class="v" x-text="c.value"></span></button>
+                  </template>
+                </div>
+              </template>
+              <!-- enum: select -->
+              <template x-if="widget(f) === 'select'">
+                <select class="inp" :id="token + '-' + f.ocsf" @change="pickSelect(f, $event.target.value)">
+                  <option value="">Choose…</option>
+                  <template x-for="c in f.choices" :key="c.value"><option :value="c.value" :selected="String(values[f.ocsf]) === String(c.value)" x-text="`${c.label} (${c.value})`"></option></template>
+                </select>
+              </template>
+              <!-- enum array -->
+              <template x-if="widget(f) === 'multichoice'">
+                <div class="choice-grid" role="group" :aria-labelledby="token + '-l-' + f.ocsf">
+                  <template x-for="c in f.choices" :key="c.value">
+                    <button type="button" class="choice" :aria-pressed="inMulti(f, c.value)" @click="toggleMulti(f, c.value)"><span x-text="c.label"></span><span class="v" x-text="c.value"></span></button>
+                  </template>
+                </div>
+              </template>
+              <!-- primitive array -->
+              <template x-if="widget(f) === 'tags'">
+                <div class="flex flex-col gap-2">
+                  <div class="tags"><template x-for="(t, i) in (values[f.ocsf] || [])" :key="i"><span class="tag"><span x-text="t"></span><button type="button" @click="removeAt(f, i)" :aria-label="'Remove ' + t">×</button></span></template></div>
+                  <input class="inp" type="text" :id="token + '-' + f.ocsf" placeholder="Type a value and press Enter" @keydown.enter.prevent="addTag(f, $event.target)" @blur="addTag(f, $event.target)">
+                </div>
+              </template>
+              <!-- json -->
+              <template x-if="widget(f) === 'json'">
+                <div class="flex flex-col gap-2">
+                  <textarea class="inp" :id="token + '-' + f.ocsf" placeholder='{"key": "value"}' @input="setJson(f, $event.target.value)" x-text="jsonText(f)"></textarea>
+                  <p class="dim" style="font-size:.88rem" x-show="f.out_of_scope_object" x-text="`Stored as JSON: the ${f.out_of_scope_object} object is beyond this build's link depth.`"></p>
+                  <p class="field-msg warn" x-show="display['jsonerr:' + f.ocsf]"><svg class="i"><use href="#i-warn"/></svg><span x-text="display['jsonerr:' + f.ocsf]"></span></p>
+                </div>
+              </template>
+              <!-- link (FK) -->
+              <template x-if="widget(f) === 'link'">
+                <div class="row">
+                  <template x-if="values[f.ocsf] && typeof values[f.ocsf] === 'object'">
+                    <span class="link-chip"><svg class="i"><use href="#i-link"/></svg><span x-text="linkLabel(f, values[f.ocsf])"></span><button type="button" class="link-btn" style="color:inherit" @click="set(f, null)" aria-label="Remove">×</button></span>
+                  </template>
+                  <template x-if="!(values[f.ocsf] && typeof values[f.ocsf] === 'object')">
+                    <select class="inp" style="flex:1;min-width:220px" :id="token + '-' + f.ocsf" @change="setLink(f, $event.target.value)" @focus="loadOptions(f.target)">
+                      <option value="" x-text="optionsLoading[f.target] ? 'Loading…' : ((options[f.target] || []).length ? `Choose a ${f.target_caption}…` : `No ${f.target_caption} entries yet: create one`)"></option>
+                      <template x-for="o in (options[f.target] || [])" :key="o.id"><option :value="o.id" :selected="values[f.ocsf] === o.id" x-text="`${o.label}  #${o.id}`"></option></template>
+                    </select>
+                  </template>
+                  <button class="btn btn-sm" type="button" @click="newLinked(f)"><svg class="i"><use href="#i-plus"/></svg><span x-text="'New ' + f.target_caption"></span></button>
+                </div>
+              </template>
+              <!-- links (M2M) -->
+              <template x-if="widget(f) === 'links'">
+                <div class="flex flex-col gap-2">
+                  <div class="links"><template x-for="(id, i) in (values[f.ocsf] || [])" :key="i">
+                    <span class="link-chip"><svg class="i"><use href="#i-link"/></svg><span x-text="linkLabel(f, id)"></span><button type="button" class="link-btn" style="color:inherit" @click="removeAt(f, i)" :aria-label="'Remove ' + linkLabel(f, id)">×</button></span>
+                  </template></div>
+                  <div class="row">
+                    <select class="inp" style="flex:1;min-width:220px" :id="token + '-' + f.ocsf" @change="addLink(f, $event.target.value); $event.target.value = ''" @focus="loadOptions(f.target)">
+                      <option value="" x-text="(options[f.target] || []).length ? `Add an existing ${f.target_caption}…` : `No ${f.target_caption} entries yet: create one`"></option>
+                      <template x-for="o in (options[f.target] || [])" :key="o.id"><option :value="o.id" x-text="`${o.label}  #${o.id}`"></option></template>
+                    </select>
+                    <button class="btn btn-sm" type="button" @click="newLinked(f)"><svg class="i"><use href="#i-plus"/></svg><span x-text="'New ' + f.target_caption"></span></button>
+                  </div>
+                </div>
+              </template>
+
+              <template x-for="(is, k) in shownIssues(f)" :key="k">
+                <p class="field-msg" :class="is.level === 'error' ? 'err' : 'warn'"><svg class="i"><use :href="is.level === 'error' ? '#i-damage' : '#i-warn'"/></svg><span x-text="(is.level === 'error' ? 'Damage: ' : 'Warning: ') + is.message"></span></p>
+              </template>
+              <p class="field-msg warn" x-show="f.schema_conflict" x-text="f.schema_conflict"></p>
+            </div>
+          </div>
+        </template>
+        <button class="link-btn" type="button" x-show="hiddenCount() && !more[current.key]" @click="more[current.key] = true">
+          <svg class="i"><use href="#i-plus"/></svg><span x-text="`Show more: ${hiddenCount()} optional field${hiddenCount() === 1 ? '' : 's'}`"></span></button>
+        <button class="link-btn" type="button" x-show="hiddenCount() && more[current.key]" @click="more[current.key] = false">Show fewer fields</button>
+        <p class="muted" x-show="!visibleFields().length">Nothing to fill on this step. Go to the next one.</p>
+      </div>
+
+      <!-- Review -->
+      <div x-show="current.review" class="flex flex-col gap-4">
+        <template x-if="errorCount">
+          <div><p class="field-msg err mb-2"><svg class="i"><use href="#i-damage"/></svg><span x-text="`Damage: ${errorCount} problem${errorCount === 1 ? '' : 's'} block saving`"></span></p>
+            <ul class="issue-list"><template x-for="(is, k) in issues.filter(i => i.level === 'error')" :key="k">
+              <li class="err"><span aria-hidden="true">✕</span><template x-if="issueStep(is) !== steps.length - 1"><button type="button" @click="go(issueStep(is))" x-text="is.message + (is.path && is.path.includes('.') ? ` (${is.path})` : '') + ` → step ${issueStep(is) + 1}`"></button></template><template x-if="issueStep(is) === steps.length - 1"><span x-text="is.message + (is.path ? ` (${is.path})` : '')"></span></template></li>
+            </template></ul></div>
+        </template>
+        <template x-if="!errorCount">
+          <p class="field-msg ok"><svg class="i"><use href="#i-ok"/></svg>No damage: this entry can be saved.</p>
+        </template>
+        <details class="more tone-warn" x-show="warnCount"><summary x-text="`Warning: ${warnCount} recommended field${warnCount === 1 ? '' : 's'} empty (saving still works)`"></summary>
+          <ul class="issue-list"><template x-for="(is, k) in issues.filter(i => i.level === 'warning')" :key="k"><li class="warn"><span aria-hidden="true">!</span><span x-text="is.message"></span></li></template></ul>
+        </details>
+        <details class="more"><summary>Preview the JSON that will be sent</summary><pre class="json" x-text="JSON.stringify(payload(), null, 2)"></pre></details>
+      </div>
+
+      <div class="mission-nav">
+        <div class="row">
+          <button class="btn btn-ghost" type="button" @click="cancel()">Cancel</button>
+          <button class="btn" type="button" x-show="step > 0" @click="prev()"><svg class="i"><use href="#i-arrow-l"/></svg>Back</button>
+        </div>
+        <div class="row">
+          <button class="btn" type="button" x-show="!current.review && embedded" @click="save()" :disabled="saving">Save now</button>
+          <button class="btn btn-primary btn-lg" type="button" x-show="!current.review" @click="next()">Next: <span x-text="steps[step + 1] && steps[step + 1].title"></span><svg class="i"><use href="#i-arrow-r"/></svg></button>
+          <button class="btn btn-primary btn-lg" :class="saving ? 'is-saving' : (!errorCount ? 'btn-cta' : '')" type="button" x-show="current.review" @click="save()" :disabled="saving">
+            <svg class="i"><use :href="saving ? '#i-heal' : '#i-check'"/></svg><span x-text="saving ? 'Saving…' : (cfg.pk ? 'Save changes' : 'Save entry')"></span></button>
+        </div>
+      </div>
+    </div></section>
+  </div>
+</div>
+</template>

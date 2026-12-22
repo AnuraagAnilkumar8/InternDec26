@@ -1,0 +1,181 @@
+{% extends 'neon/base.html' %}
+{% load static %}
+{% block h1 %}Relationship map <span class="ocsf-name">schema graph</span>{% endblock %}
+{% block say %}Relay Mast: schema graph uplinked.{% endblock %}
+{% block purpose %}A skill tree of how Logs link to Components. Pick a Log to focus on, then click a node to open its entries.{% endblock %}
+{% block head %}<script src="{% static 'neon/vendor/cytoscape.min.js' %}"></script>{% endblock %}
+
+{% block content %}
+<div class="panel" x-data="skillMap()">
+  <div class="in" style="padding:0">
+    <div class="map-wrap">
+      <div id="cy" x-ref="cy" role="img" aria-label="Graph of Logs and the Components they link to"></div>
+      <div class="map-tools">
+        <label class="search" style="min-width:240px;background:rgba(10,15,27,.92)"><svg class="i"><use href="#i-search"/></svg><span class="sr-only">Find a node</span>
+          <input type="search" x-model="q" @input.debounce.200ms="highlight()" placeholder="Find, e.g. endpoint"></label>
+        <label class="search" style="background:rgba(10,15,27,.92)"><span class="dim" style="font-size:.85rem">Focus</span><span class="sr-only">Which Logs to centre the map on</span>
+          <select x-model="focus" @change="render()" style="background:transparent;color:inherit;border:0;min-width:200px">
+            <option value="used">Logs with entries</option>
+            <option value="all">Every Log (busy)</option>
+            <template x-for="l in logs" :key="l.id"><option :value="l.id" x-text="l.label + (l.count ? ' (' + l.count + ')' : '')"></option></template>
+          </select></label>
+        <div class="row" role="group" aria-label="How far to show">
+          <template x-for="d in [1, 2, 3]" :key="d">
+            <button type="button" class="btn btn-sm" :class="depth === d && 'btn-primary'" @click="setDepth(d)" x-text="'Tier ' + d"></button>
+          </template>
+        </div>
+        <button class="btn btn-sm" type="button" @click="fit()">Fit to screen</button>
+        <div class="legend" style="background:rgba(10,15,27,.92);padding:6px 10px">
+          <span><i style="background:var(--magenta);clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)"></i>Log</span>
+          <span><i style="background:var(--cyan);border-radius:50%"></i>Component with entries</span>
+          <span><i style="border:1px solid var(--muted);border-radius:50%"></i>Empty Component</span>
+          <span><i style="border-top:2px dashed #8a7a2a;height:0;width:16px"></i>List link</span>
+          <span><i style="border-top:3px solid #8fb6d9;height:0;width:16px"></i>Required link</span>
+        </div>
+      </div>
+      <div class="map-card panel" x-show="hover" x-cloak aria-live="polite">
+        <div class="in" style="padding:12px 14px">
+          <strong x-text="hover && hover.label"></strong> <span class="ocsf-name" x-text="hover && (hover.kind === 'event' ? 'Log: ' : 'Component: ') + hover.id"></span>
+          <p class="muted" x-text="hover && `${hover.count} entr${hover.count === 1 ? 'y' : 'ies'}, ${hover.links} link${hover.links === 1 ? '' : 's'}. Click to open.`"></p>
+        </div>
+      </div>
+      <div class="empty" x-show="error" x-cloak style="position:absolute;inset:0"><span class="glyph"><svg class="i"><use href="#i-damage"/></svg></span><p x-text="error"></p></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ request.csp_nonce }}">
+document.addEventListener('alpine:init', () => {
+  Alpine.data('skillMap', () => ({
+    cy: null, q: '', depth: 1, focus: 'used', logs: [], hover: null, error: '', data: null, beatTimer: null, flowFrame: null,
+    async init() {
+      const r = await window.neonApi('/api/graph/');
+      if (!r.ok) { this.error = 'Could not load the graph. Is the server running?'; return; }
+      this.data = r.data;
+      this.logs = r.data.nodes.filter(n => n.kind === 'event').sort((a, b) => (b.count - a.count) || a.label.localeCompare(b.label));
+      const wanted = new URLSearchParams(location.search).get('focus');
+      if (wanted && this.logs.some(l => l.id === wanted)) this.focus = wanted;
+      else if (!this.logs.some(l => l.count)) this.focus = this.logs.length ? this.logs[0].id : 'all';
+      this.render();
+    },
+    render() {
+      const fx = document.documentElement.classList.contains('fx-full');
+      // Start from the focused Logs and walk outwards along links, up to the chosen tier.
+      const seeds = this.data.nodes.filter(n => n.kind === 'event' &&
+        (this.focus === 'all' || (this.focus === 'used' ? n.count > 0 : n.id === this.focus)));
+      const ring = new Map(seeds.map(n => [n.id, 0]));
+      const out = {};
+      this.data.edges.forEach(e => { (out[e.source] = out[e.source] || []).push(e.target); });
+      let frontier = seeds.map(n => n.id);
+      for (let d = 1; d <= this.depth; d++) {
+        const next = [];
+        frontier.forEach(id => (out[id] || []).forEach(t => { if (!ring.has(t)) { ring.set(t, d); next.push(t); } }));
+        frontier = next;
+      }
+      const nodes = this.data.nodes.filter(n => ring.has(n.id)).map(n => ({ ...n, ring: ring.get(n.id) }));
+      const ids = new Set(nodes.map(n => n.id));
+      const linkCount = {};
+      this.data.edges.forEach(e => { linkCount[e.source] = (linkCount[e.source] || 0) + 1; linkCount[e.target] = (linkCount[e.target] || 0) + 1; });
+      const seen = new Set();
+      const edges = this.data.edges.filter(e => ids.has(e.source) && ids.has(e.target) && e.source !== e.target)
+        .filter(e => { const k = e.source + '>' + e.target; if (seen.has(k)) return false; seen.add(k); return true; });
+      const css = getComputedStyle(document.documentElement);
+      const C = (v) => css.getPropertyValue(v).trim();
+      if (this.cy) this.cy.destroy();
+      clearInterval(this.beatTimer); cancelAnimationFrame(this.flowFrame);
+      this.cy = cytoscape({
+        container: this.$refs.cy,
+        elements: [
+          ...nodes.map(n => ({ data: { ...n, links: linkCount[n.id] || 0, size: n.kind === 'event' ? (seeds.length > 6 ? 40 : 62) : 24 + Math.min(28, Math.sqrt(n.count) * 5) } })),
+          ...edges.map(e => ({ data: e })),
+        ],
+        layout: { name: 'concentric', concentric: (n) => 10 - n.data('ring'), levelWidth: () => 1, minNodeSpacing: 46, spacingFactor: 1.15, startAngle: -Math.PI / 2, animate: fx, animationDuration: 600, padding: 70 },
+        style: [
+          { selector: 'node', style: { 'width': 'data(size)', 'height': 'data(size)', 'background-color': C('--panel-2'), 'border-width': 1.5, 'border-color': C('--muted'),
+              'label': 'data(label)', 'color': '#e8eef7', 'font-family': 'Rajdhani, sans-serif', 'font-weight': 700, 'font-size': 17,
+              'text-valign': 'bottom', 'text-margin-y': 7, 'text-outline-color': '#05070d', 'text-outline-width': 4,
+              'text-wrap': 'wrap', 'text-max-width': 150, 'min-zoomed-font-size': 9 } },
+          { selector: 'node[count > 0]', style: { 'background-color': C('--cyan'), 'border-color': C('--cyan') } },
+          { selector: 'node[kind = "event"]', style: { 'shape': 'diamond', 'background-color': C('--magenta'), 'border-color': '#fff', 'border-width': 2, 'font-size': 18, 'font-family': 'Orbitron, sans-serif', 'text-valign': 'top', 'text-margin-y': -8, 'text-max-width': 220 } },
+          { selector: 'edge', style: { 'width': 1.2, 'line-color': C('--edge-hi'), 'target-arrow-color': C('--edge-hi'), 'target-arrow-shape': 'triangle', 'arrow-scale': .7, 'curve-style': 'bezier', 'opacity': .75 } },
+          { selector: 'edge[?many]', style: { 'line-style': 'dashed', 'line-color': '#7a6d1a' } },
+          { selector: 'edge[?required]', style: { 'width': 2.6, 'line-color': '#8fb6d9', 'target-arrow-color': '#8fb6d9', 'opacity': .9 } },
+          { selector: 'node[kind = "event"], node[count > 0]', style: { 'underlay-color': C('--magenta'), 'underlay-padding': 4, 'underlay-opacity': .12, 'underlay-shape': 'ellipse',
+              'transition-property': 'underlay-padding, underlay-opacity', 'transition-duration': '0.9s', 'transition-timing-function': 'ease-in-out' } },
+          { selector: 'node[count > 0][kind != "event"]', style: { 'underlay-color': C('--cyan') } },
+          { selector: 'node.beat', style: { 'underlay-padding': 16, 'underlay-opacity': .32 } },
+          { selector: 'edge.flow', style: { 'line-style': 'dashed', 'line-dash-pattern': [7, 5], 'line-color': C('--cyan'), 'target-arrow-color': C('--cyan'), 'width': 2.8, 'opacity': 1, 'z-index': 10 } },
+          { selector: '.faded', style: { 'opacity': .12 } },
+          { selector: 'node.hit', style: { 'border-color': C('--yellow'), 'border-width': 4, 'color': C('--yellow') } },
+          { selector: 'edge.hit', style: { 'line-color': C('--yellow'), 'target-arrow-color': C('--yellow'), 'width': 3, 'opacity': 1, 'z-index': 9 } },
+          { selector: 'node:active, node.hover', style: { 'overlay-opacity': 0, 'border-color': C('--yellow'), 'border-width': 3 } },
+        ],
+      });
+      // Keep the two Logs apart (they share the centre ring) and keep labels readable at any zoom:
+      // Log, hovered and matching labels grow as you zoom out; other labels hide when too small.
+      const spread = () => {
+        const ev = this.cy.nodes('[kind = "event"]');
+        if (ev.length !== 2) return;
+        const bb = this.cy.nodes('[kind != "event"]').boundingBox();
+        const cx = (bb.x1 + bb.x2) / 2, cyy = (bb.y1 + bb.y2) / 2, gap = Math.max(110, (bb.x2 - bb.x1) * 0.16);
+        ev[0].position({ x: cx - gap, y: cyy }); ev[1].position({ x: cx + gap, y: cyy });
+      };
+      const sizeLabels = () => {
+        const z = this.cy.zoom();
+        this.cy.batch(() => {
+          this.cy.nodes('[kind = "event"]').style({ 'font-size': Math.min(40, Math.max(18, 18 / z)), 'text-max-width': 260 / Math.min(1, z) });
+          this.cy.nodes('.hit, .hover').style('font-size', Math.min(34, Math.max(16, 15 / z)));
+          this.cy.nodes('[kind != "event"]').not('.hit, .hover').removeStyle('font-size');
+        });
+      };
+      this.sizeLabels = sizeLabels;
+      this.cy.one('layoutstop', () => { spread(); this.cy.fit(undefined, 60); sizeLabels(); });
+      this.cy.on('zoom', sizeLabels);
+      if (!fx) { spread(); this.cy.fit(undefined, 60); sizeLabels(); }
+      this.cy.on('tap', 'node', (evt) => {
+        const d = evt.target.data();
+        window.neonSound('click');
+        window.location.href = `/${d.kind === 'event' ? 'logs' : 'components'}/${d.id}/`;
+      });
+      this.cy.on('mouseover', 'node', (evt) => {
+        const n = evt.target; this.hover = n.data(); n.addClass('hover');
+        this.cy.elements().addClass('faded'); n.closedNeighborhood().removeClass('faded');
+        n.connectedEdges().addClass('flow'); this.sizeLabels && this.sizeLabels();
+        this.$refs.cy.style.cursor = 'pointer';
+        if (fx) window.neonSound('click');
+      });
+      this.cy.on('mouseout', 'node', (evt) => { evt.target.removeClass('hover'); this.sizeLabels && this.sizeLabels(); this.cy.elements().removeClass('faded flow'); this.$refs.cy.style.cursor = ''; this.highlight(); });
+      this.highlight();
+      if (!fx) return;
+      // Rings appear from the centre outwards: Logs first, then each tier of Components.
+      const cy = this.cy;
+      cy.elements().style('opacity', 0);
+      cy.nodes().forEach(n => {
+        const ring = n.data('ring');
+        n.delay(250 + ring * 260 + Math.random() * 140).animate({ style: { opacity: 1 } }, { duration: 380, complete: () => n.removeStyle('opacity') });
+      });
+      cy.edges().delay(250 + this.depth * 260 + 200).animate({ style: { opacity: .75 } }, { duration: 600, complete: function () { cy.edges().removeStyle('opacity'); } });
+      // Nodes that hold data (Logs, and Components with entries) pulse like live systems.
+      this.beatTimer = setInterval(() => { cy.nodes('[kind = "event"], [count > 0]').toggleClass('beat'); }, 950);
+      // Hovered links carry moving data.
+      let off = 0;
+      const loop = () => { off = (off + 0.6) % 1200; const f = cy.edges('.flow'); if (f.length) f.style('line-dash-offset', -off); this.flowFrame = requestAnimationFrame(loop); };
+      this.flowFrame = requestAnimationFrame(loop);
+    },
+    setDepth(d) { this.depth = d; this.render(); },
+    fit() { this.cy && this.cy.animate({ fit: { padding: 40 } }, { duration: 300 }); },
+    highlight() {
+      if (!this.cy) return;
+      this.cy.elements().removeClass('hit');
+      const q = this.q.trim().toLowerCase();
+      if (!q) { this.sizeLabels && this.sizeLabels(); return; }
+      const hits = this.cy.nodes().filter(n => n.data('id').includes(q) || n.data('label').toLowerCase().includes(q));
+      hits.addClass('hit'); hits.connectedEdges().addClass('hit'); this.sizeLabels && this.sizeLabels();
+      if (hits.length) this.cy.animate({ fit: { eles: hits.closedNeighborhood(), padding: 80 } }, { duration: 300 });
+    },
+  }));
+});
+</script>
+{% endblock %}

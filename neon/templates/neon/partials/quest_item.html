@@ -1,0 +1,15 @@
+{% with k=q.kind %}
+<div class="quest">
+  <span class="quest-ic k-{{ k }}" aria-hidden="true"><svg class="i"><use href="#i-{% if k == 'create' %}plus{% elif k == 'update' %}edit{% elif k == 'delete' %}trash{% elif k == 'fail' %}damage{% elif k == 'achievement' %}trophy{% elif k == 'tutorial' %}flag{% elif k == 'map' %}map{% elif k == 'import' %}download{% else %}quest{% endif %}"/></svg></span>
+  <div>
+    <div class="quest-title">
+      {% if k == 'create' %}Created{% elif k == 'update' %}Updated{% elif k == 'delete' %}Deleted{% elif k == 'fail' %}Save blocked{% elif k == 'achievement' %}Achievement unlocked:{% elif k == 'tutorial' %}Mission 0 cleared{% elif k == 'import' %}Imported OCSF JSON{% elif k == 'map' %}Opened the map{% endif %}
+      {% if k != 'tutorial' and k != 'map' %}
+        {% if q.record_id and k != 'delete' and q.entity %}<a href="{% url 'neon:entry_detail' q.entity q.record_id %}">{{ q.label }}</a>{% else %}{{ q.label }}{% endif %}
+      {% endif %}
+    </div>
+    {% if q.entity %}<div class="ocsf-name">{% if q.demo %}<span class="demo-tag" style="margin:0 6px 0 0">demo</span>{% endif %}{{ q.entity }}{% if k == 'fail' %}: {{ q.errors }} problem{{ q.errors|pluralize }}{% elif k == 'create' or k == 'update' %}{% if q.warnings %}, {{ q.warnings }} warning{{ q.warnings|pluralize }}{% else %}, no warnings{% endif %}{% endif %}</div>{% endif %}
+  </div>
+  <time datetime="{{ q.created_at|date:'c' }}" title="{{ q.created_at }}">{{ q.created_at|timesince }} ago</time>
+</div>
+{% endwith %}

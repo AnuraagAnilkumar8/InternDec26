@@ -1,0 +1,20 @@
+{% extends 'neon/base.html' %}
+{% block say %}Hall of Records: {{ unlocked }} of {{ achievements|length }} unlocked.{% endblock %}
+{% block purpose %}Milestones for learning OCSF. You have unlocked {{ unlocked }} of {{ achievements|length }}.{% endblock %}
+{% block content %}
+<div class="badges">
+  {% for a in achievements %}
+  <div class="panel {% if a.unlocked %}accent{% endif %}">
+    <div class="in badge {% if a.unlocked %}won{% endif %}">
+      <span class="badge-ic"><svg class="i"><use href="#i-{% if a.unlocked %}{{ a.icon }}{% else %}lock{% endif %}"/></svg></span>
+      <div>
+        <h3>{{ a.title }}</h3>
+        <p class="muted" style="font-size:.95rem">{{ a.description }}</p>
+        <div class="meter" role="progressbar" aria-label="{{ a.title }} progress" aria-valuemin="0" aria-valuemax="{{ a.goal }}" aria-valuenow="{{ a.progress }}"><span style="width:{{ a.percent }}%"></span></div>
+        <p class="mono dim" style="font-size:.8rem;margin-top:4px">{% if a.unlocked %}Unlocked {{ a.unlocked_at|date:"Y-m-d" }}{% else %}{{ a.progress }} / {{ a.goal }}{% endif %}</p>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

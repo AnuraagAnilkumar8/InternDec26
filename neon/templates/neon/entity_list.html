@@ -1,0 +1,59 @@
+{% extends 'neon/base.html' %}
+{% load neon_tags %}
+{% block h1 %}{{ ent.caption }} <span class="ocsf-name">{{ singular }}: {{ ent.name }}</span>{% endblock %}
+{% block say %}{{ ent.caption }}: {{ total|count_noun:'entry,entries' }} on file.{% endblock %}
+{% block purpose %}{{ ent.description|truncatewords:28 }}{% endblock %}
+{% block actions %}
+  <a class="btn btn-primary btn-lg" href="{{ new_url }}"><svg class="i"><use href="#i-plus"/></svg>New {{ ent.caption }} entry</a>
+{% endblock %}
+
+{% block content %}
+<section class="panel">
+  <div class="in">
+    <form class="row mb-4" method="get" role="search">
+      <label class="search"><svg class="i"><use href="#i-search"/></svg><span class="sr-only">Search entries</span>
+        <input type="search" name="q" value="{{ q }}" placeholder="Search text fields or #id"></label>
+      <button class="btn" type="submit">Search</button>
+      {% if q %}<a class="link-btn" href="?">Clear search</a>{% endif %}
+      <span class="muted ml-auto">{{ page.paginator.count }} of {{ total|count_noun:"entry,entries" }}</span>
+    </form>
+
+    {% if page.object_list %}
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr>
+          <th scope="col">Entry</th>
+          {% for c in cols %}<th scope="col">{{ c.caption }} <span class="ocsf-name">{{ c.ocsf }}</span></th>{% endfor %}
+          <th scope="col">Updated</th>
+        </tr></thead>
+        <tbody>
+        {% for o in page.object_list %}
+          <tr>
+            <td><a class="row-link" href="{% url 'neon:entry_detail' ent.name o.pk %}">{{ o }}</a><span class="ocsf-name">#{{ o.pk }}</span></td>
+            {% for c in cols %}<td class="data">{% fmt c o %}</td>{% endfor %}
+            <td class="data dim">{{ o.ocsf_updated_at|timesince }} ago</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if page.has_other_pages %}
+    <nav class="pager" aria-label="Pages">
+      {% if page.has_previous %}<a class="btn btn-sm" href="?page={{ page.previous_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}"><svg class="i"><use href="#i-arrow-l"/></svg>Previous</a>{% endif %}
+      <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a class="btn btn-sm" href="?page={{ page.next_page_number }}{% if q %}&q={{ q|urlencode }}{% endif %}">Next<svg class="i"><use href="#i-arrow-r"/></svg></a>{% endif %}
+    </nav>
+    {% endif %}
+    {% elif q %}
+      <div class="empty"><span class="glyph"><svg class="i"><use href="#i-search"/></svg></span>
+        <h2>No entries match "{{ q }}"</h2><p>Search looks inside text fields. Try part of a name, or clear the search.</p>
+        <a class="btn" href="?">Clear search</a></div>
+    {% else %}
+      <div class="empty"><span class="glyph"><svg class="i"><use href="#i-{% if kind == 'event' %}log{% else %}component{% endif %}"/></svg></span>
+        <h2>No {{ ent.caption }} entries yet</h2>
+        <p>Start a mission to add the first one. It walks you through the fields step by step, required ones first.</p>
+        <a class="btn btn-primary btn-lg btn-cta" href="{{ new_url }}"><svg class="i"><use href="#i-plus"/></svg>Start mission</a></div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,192 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="{% static 'neon/favicon.svg' %}" type="image/svg+xml">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <meta name="view-transition" content="same-origin">
+  <title>{% block title %}{{ title }}{% endblock %} | OCSF Neon</title>
+  <script nonce="{{ request.csp_nonce }}">
+    /* Effect level before first paint: 'full' | 'calm' | 'off'. Older builds stored '1' / '0'.
+       With nothing saved, prefers-reduced-motion means 'off'. */
+    (function () {
+      var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var saved = localStorage.getItem('neon.fx');
+      if (saved === '1') saved = 'full'; else if (saved === '0') saved = 'off';
+      var level = (saved === 'full' || saved === 'calm' || saved === 'off') ? saved : (reduce ? 'off' : 'full');
+      var cl = document.documentElement.classList;
+      cl.add(level === 'off' ? 'fx-off' : 'fx-on', 'fx-' + level);
+      /* Panels stay dark until the motion engine powers them on (Full only; safety net 1.2s). */
+      if (level === 'full') { cl.add('fx-pending'); setTimeout(function () { cl.remove('fx-pending'); }, 1200); }
+    })();
+  </script>
+  <link rel="preload" href="{% static 'neon/fonts/rajdhani-latin-600-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{% static 'neon/css/neon.css' %}?v={{ asset_v }}">
+  <link rel="stylesheet" href="{% static 'neon/css/fx.css' %}?v={{ asset_v }}">
+  <script src="{% static 'neon/vendor/tailwind.browser.js' %}"></script>
+  <script src="{% static 'neon/js/app.js' %}?v={{ asset_v }}" defer></script>
+  {% block head %}{% endblock %}
+  <script src="{% static 'neon/vendor/alpine.min.js' %}" defer></script>
+</head>
+<body x-data class="{% block body_class %}{% endblock %}">
+  {% include 'neon/partials/icons.html' %}
+  <canvas id="world" data-mode="{% block world_mode %}ambient{% endblock %}" aria-hidden="true"></canvas>
+  <a class="skip-link" href="#main">Skip to content</a>
+  {{ hud|json_script:"hud-data" }}
+  {% if messages %}<script id="flash-data" type="application/json">[{% for m in messages %}{"level": "{{ m.tags|escapejs }}", "text": "{{ m|escapejs }}"}{% if not forloop.last %},{% endif %}{% endfor %}]</script>{% endif %}
+
+  <header class="statusbar" role="banner">
+    <button class="kbd-btn menu-toggle" type="button" @click="$store.ui.menu = !$store.ui.menu" :aria-expanded="$store.ui.menu" aria-controls="pause-menu">
+      <svg class="i"><use href="#i-menu"/></svg><span class="sr-only">Menu</span>
+    </button>
+    <a class="logo" href="{% url 'neon:city' %}" aria-label="OCSF Neon: back to the city">
+      <svg class="i logo-mark"><use href="#i-logo"/></svg><span>OCSF <b>NEON</b></span>
+    </a>
+    <div class="stat hide-sm" title="Database status">
+      <span class="dot" :class="$store.hud.db !== 'online' && 'off'" aria-hidden="true"></span>
+      <svg class="i"><use href="#i-db"/></svg>
+      <span>Database <strong x-text="$store.hud.db">{{ hud.db }}</strong></span>
+    </div>
+    <div class="stat hide-md" title="Pinned OCSF schema release">
+      <span>Schema</span><span class="data">OCSF {{ hud.version }}</span>
+    </div>
+    <div class="xp" title="Experience: 10 XP per entry, 50 XP per achievement">
+      <span class="xp-level">LV <span x-text="$store.hud.level">{{ hud.level }}</span></span>
+      <div class="xp-track" role="progressbar" aria-label="Experience to next level" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="$store.hud.level_pct">
+        <div class="xp-fill" :style="`width:${$store.hud.level_pct}%`" style="width: {{ hud.level_pct }}%"></div>
+      </div>
+      <span class="xp-label" x-text="neonCount($store.hud.total_entries, 'entry', 'entries')">{{ hud.total_entries }} entr{{ hud.total_entries|pluralize:"y,ies" }}</span>
+    </div>
+    <div class="bar-spacer"></div>
+    <button class="kbd-btn" type="button" @click="$store.palette.show()" aria-label="Open the terminal (Ctrl+K)">
+      <svg class="i"><use href="#i-terminal"/></svg><span class="hide-sm">Terminal</span><kbd>Ctrl K</kbd>
+    </button>
+  </header>
+
+  <div class="shell">
+    {% with p=request.path %}
+    <nav class="menu" id="pause-menu" :class="$store.ui.menu && 'open'" aria-label="Main menu">
+      <div class="menu-head" aria-hidden="true">// pause menu</div>
+      <a class="menu-btn" href="{% url 'neon:city' %}" {% if p == '/city/' %}aria-current="page"{% endif %}><svg class="i"><use href="#i-city"/></svg>City<span class="key" aria-hidden="true">G R</span></a>
+      <a class="menu-btn" href="{% url 'neon:hud' %}" {% if p == '/hud/' %}aria-current="page"{% endif %}><svg class="i"><use href="#i-hud"/></svg>HUD<span class="key" aria-hidden="true">G H</span></a>
+      <a class="menu-btn" href="{% url 'neon:entity_index' 'logs' %}" {% if '/logs/' in p %}aria-current="page"{% endif %}><svg class="i"><use href="#i-log"/></svg>Logs<span class="key" aria-hidden="true">G L</span></a>
+      <a class="menu-btn" href="{% url 'neon:entity_index' 'components' %}" {% if '/components/' in p %}aria-current="page"{% endif %}><svg class="i"><use href="#i-component"/></svg>Components<span class="key" aria-hidden="true">G C</span></a>
+      <a class="menu-btn" href="{% url 'neon:map' %}" {% if p == '/map/' %}aria-current="page"{% endif %}><svg class="i"><use href="#i-map"/></svg>Map<span class="key" aria-hidden="true">G M</span></a>
+      <a class="menu-btn" href="{% url 'neon:quests' %}" {% if p == '/quests/' %}aria-current="page"{% endif %}><svg class="i"><use href="#i-quest"/></svg>Quest log<span class="key" aria-hidden="true">G Q</span></a>
+      <a class="menu-btn" href="{% url 'neon:achievements' %}" {% if p == '/achievements/' %}aria-current="page"{% endif %}><svg class="i"><use href="#i-trophy"/></svg>Achievements<span class="count">{{ hud.achievements }}</span></a>
+      <div class="menu-foot">
+        <button class="menu-btn" type="button" @click="$store.ui.settings = !$store.ui.settings" :aria-expanded="$store.ui.settings" aria-controls="settings-panel">
+          <svg class="i"><use href="#i-settings"/></svg>Settings
+        </button>
+        <div class="settings" id="settings-panel" x-show="$store.ui.settings" x-cloak>
+          <div class="lbl" id="fx-label"><svg class="i"><use href="#i-eye"/></svg>Effects</div>
+          <div class="seg" role="group" aria-labelledby="fx-label">
+            <template x-for="lv in ['full', 'calm', 'off']" :key="lv">
+              <button type="button" :aria-pressed="$store.prefs.level === lv" @click="$store.prefs.setLevel(lv)" x-text="lv.charAt(0).toUpperCase() + lv.slice(1)"></button>
+            </template>
+          </div>
+          <p class="dim" style="font-size:.86rem">Calm keeps the city but drops glitches, shakes and flashes. Off stops all motion.</p>
+          <label class="toggle"><span><svg class="i"><use href="#i-sound"/></svg> UI sounds</span>
+            <input type="checkbox" :checked="$store.prefs.sound" @change="$store.prefs.setSound($event.target.checked)"></label>
+          <button class="link-btn" type="button" @click="$store.ui.keys = true">Keyboard shortcuts <kbd>?</kbd></button>
+        </div>
+        {% if user.is_staff %}<a class="menu-btn" href="/admin/"><svg class="i"><use href="#i-admin"/></svg>Admin</a>{% endif %}
+        <form method="post" action="{% url 'neon:logout' %}" class="signout">{% csrf_token %}
+          <button class="menu-btn" type="submit"><svg class="i"><use href="#i-lock"/></svg>Sign out <small class="dim">{{ user.get_username }}</small></button>
+        </form>
+      </div>
+    </nav>
+    {% endwith %}
+
+    <main id="main" tabindex="-1" data-say="{% block say %}{% endblock %}">
+      {% block main %}
+      <div class="page-enter">
+        {% if crumbs %}
+        <nav class="crumbs" aria-label="Breadcrumb">
+          {% for c in crumbs %}
+            {% if c.url %}<a href="{{ c.url }}">{{ c.label }}</a><span class="sep" aria-hidden="true">/</span>
+            {% else %}<span aria-current="page">{{ c.label }}</span>{% endif %}
+          {% endfor %}
+        </nav>
+        {% endif %}
+        <div class="page-head">
+          <div>
+            <h1>{% block h1 %}{{ title }}{% endblock %}</h1>
+            <p class="purpose">{% block purpose %}{% endblock %}</p>
+          </div>
+          <div class="row">{% block actions %}{% endblock %}</div>
+        </div>
+        {% block content %}{% endblock %}
+      </div>
+      {% endblock %}
+    </main>
+  </div>
+
+  <!-- Terminal (Ctrl+K or /): jump anywhere, or type a command -->
+  <div class="overlay" x-show="$store.palette.open" x-cloak @keydown.escape.window="$store.palette.close()" @click.self="$store.palette.close()" role="dialog" aria-modal="true" aria-label="Terminal">
+    <div class="modal-box wide" x-data="palette()">
+      <div class="in">
+        <div class="term-head" aria-hidden="true"><span>oriel-kade // operator terminal</span><span>type "help" for commands</span></div>
+        <div class="palette-input">
+          <span class="prompt" aria-hidden="true">&gt;_</span>
+          <input x-ref="q" type="text" x-model="q" placeholder="Jump to a place, or type a command like 'new user' or 'fx calm'" aria-label="Terminal input"
+                 @keydown.arrow-down.prevent="move(1)" @keydown.arrow-up.prevent="move(-1)" @keydown.enter.prevent="go()" autocomplete="off" spellcheck="false">
+          <kbd>Esc</kbd>
+        </div>
+        <p class="term-out" x-show="out" x-text="out"></p>
+        <ul class="palette-list" role="listbox">
+          <template x-for="(item, i) in results" :key="i + '|' + (item.url || item.cmd)">
+            <li><button type="button" role="option" :aria-selected="i === sel" @mouseenter="sel = i" @click="go(i)">
+              <svg class="i"><use :href="'#i-' + item.icon"/></svg>
+              <span x-text="item.label"></span><span class="hint" x-text="item.hint"></span>
+            </button></li>
+          </template>
+          <li x-show="!results.length" class="muted" style="padding:14px 12px">No match. Try "logs", "map", "help" or a Component name such as "device".</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Keyboard shortcuts -->
+  <div class="overlay" x-show="$store.ui.keys" x-cloak @keydown.escape.window="$store.ui.keys = false" @click.self="$store.ui.keys = false" role="dialog" aria-modal="true" aria-labelledby="keys-title">
+    <div class="modal-box"><div class="in">
+      <h2 id="keys-title">Keyboard shortcuts</h2>
+      <div class="keys">
+        <kbd>Ctrl K</kbd><span>Open the terminal (also <kbd>/</kbd>)</span>
+        <kbd>G R</kbd><span>Back to the city</span>
+        <kbd>G H</kbd><span>HUD</span>
+        <kbd>G L</kbd><span>Logs</span>
+        <kbd>G C</kbd><span>Components</span>
+        <kbd>G M</kbd><span>Relationship map</span>
+        <kbd>G Q</kbd><span>Quest log</span>
+        <kbd>G A</kbd><span>Achievements</span>
+        <kbd>1–6</kbd><span>In the city: travel to that district</span>
+        <kbd>?</kbd><span>This list</span>
+      </div>
+      <div class="row justify-end"><button class="btn" type="button" @click="$store.ui.keys = false">Close</button></div>
+    </div></div>
+  </div>
+
+  <div class="toasts" aria-live="polite" aria-atomic="false">
+    <template x-for="t in $store.toasts.items" :key="t.id">
+      <div class="toast" :class="['t-' + t.tone, t.leaving ? 'leaving' : '']" role="status">
+        <div class="in">
+          <svg class="i"><use :href="'#i-' + t.icon"/></svg>
+          <div><strong x-text="t.title"></strong><p x-show="t.text" x-text="t.text"></p></div>
+          <button class="x" type="button" @click="$store.toasts.dismiss(t.id)" aria-label="Dismiss">×</button>
+        </div>
+        <span class="timer" aria-hidden="true" :style="`--life:${t.life}ms`"></span>
+      </div>
+    </template>
+  </div>
+  <div class="comms" id="comms" aria-live="polite"></div>
+  <div class="reticle" id="reticle" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b><span class="tag"></span></div>
+  <div class="screen-fx" id="screen-fx" aria-hidden="true"></div>
+  <div class="scan-beam" aria-hidden="true"></div>
+  <script src="{% static 'neon/vendor/gsap.min.js' %}"></script>
+  <script src="{% static 'neon/js/city.js' %}?v={{ asset_v }}"></script>
+  <script src="{% static 'neon/js/fx.js' %}?v={{ asset_v }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
