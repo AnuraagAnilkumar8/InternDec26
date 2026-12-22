@@ -125,6 +125,32 @@ Safety rules:
 
 Useful options: `--classes authentication,network_activity` (narrow the scope), `--depth N`, `--profiles host,cloud`, `--show-skipped`. The defaults come from the `OCSF_*` settings in `config/settings.py`.
 
+Note on depth: while `OCSF_ALL_OBJECTS = True` (today's setting), every Component is generated anyway, so the depth limit no longer decides which objects are included. Each object still records its real distance from the nearest Log. To make depth matter again, run with `--no-all-objects` or set `OCSF_ALL_OBJECTS = False`.
+
+### Upgrading to a new OCSF release
+
+Do this in steps, so you can check the migration before it touches the database. Back up `db.sqlite3` first.
+
+1. Point `OCSF_SCHEMA_DIR` at the new schema and set `OCSF_VERSION` in `config/settings.py` to its version. Without that, the generator refuses the new version.
+2. Optionally run `check_schema --only-problems` to see what differs.
+3. Regenerate the files:
+   ```powershell
+   .venv\Scripts\python manage.py generate_ocsf
+   ```
+   Read the `!` notes it prints. They list fields kept as deprecated, type changes kept as `schema_conflict`, and placeholders that became links.
+4. Create the migration, but don't apply it yet:
+   ```powershell
+   .venv\Scripts\python manage.py makemigrations ocsf
+   ```
+5. Review the new file in `ocsf/migrations/`:
+   - `AddField` and `CreateModel` are normal.
+   - `AlterField` is normal when only the choices or labels changed.
+   - There should be no `DeleteModel` and no `RemoveField`. The one safe exception is a JSON placeholder that has become a list link (see `DESIGN.md` §4). It only happens when the generator printed "is now a real link" for that field.
+   - `sqlmigrate ocsf <number>` shows the exact SQL.
+6. Apply it with `.venv\Scripts\python manage.py migrate`, then run the tests and `check_schema`.
+
+Shortcut: `generate_ocsf --migrate` runs steps 3, 4 and 6 in one go, with no chance to review. Use it only when you already know what the schema change is.
+
 How types are mapped:
 
 | OCSF | Django |
@@ -143,12 +169,18 @@ The API needs a signed-in session, like every page. A frontend can discover ever
 |---|---|
 | `GET /api/meta/` | Schema version, counts |
 | `GET /api/categories/` | OCSF categories with their Logs |
-| `GET /api/entities/` | Every Log and Component type |
+| `GET /api/entities/` | Every Log and Component type. `?kind=log` or `?kind=component` filters. |
 | `GET /api/entities/<name>/` | One type's fields: type, requirement, enum options, links |
 | `POST /api/entities/<name>/validate/` | Checks a JSON body against OCSF rules without saving |
-| `GET` / `POST /api/entities/<name>/records/` | List entries / create one (nested OCSF JSON is accepted) |
-| `GET` / `PUT` / `DELETE /api/entities/<name>/records/<id>/` | One entry |
+| `GET` / `POST /api/entities/<name>/records/` | List entries (`?q=` searches text fields and id, `?limit=` up to 500, default 50) / create one (nested OCSF JSON is accepted) |
+| `GET /api/entities/<name>/records/<id>/` | One entry. Links are shown as ids. `?format=ocsf` returns it as a nested OCSF JSON document instead. |
+| `PUT` / `PATCH /api/entities/<name>/records/<id>/` | Update. Both behave the same: send only the fields to change, and the rest are kept. |
+| `DELETE /api/entities/<name>/records/<id>/` | Delete. Refused with `409` while another entry still links to it. |
 | `GET /api/graph/` | Nodes and links for the relationship map |
+
+- **Not signed in:** every endpoint answers `401` with `{"ok": false, "error": "Sign in required."}`. It never redirects to the sign-in page.
+- **Writes need a CSRF token** (Django's standard check). `POST`, `PUT`, `PATCH` and `DELETE` must send an `X-CSRFToken` header, or they get `403`. The app's pages read the token from `<meta name="csrf-token">`.
+- **Errors** are `{"ok": false, "error": "..."}`, plus an `issues` list when validation fails (`400`).
 
 ## 7. Tests
 

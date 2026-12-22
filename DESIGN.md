@@ -69,6 +69,12 @@ The **ledger** remembers every entity and field the app has ever generated. When
 | No change | Output is byte-identical (sorted, no timestamps), so there's no new migration. |
 | New OCSF version | Refused unless `--allow-version-change` is given, so an upgrade is always a deliberate choice. |
 
+**The one safe `RemoveField`.** A field that links to an object outside the scope is stored as a JSON placeholder. If a later run brings that object into scope, the generator turns the placeholder into a real link, but only when the column is empty in every row (`_column_is_empty` in `generate_ocsf.py`). Otherwise it keeps the JSON and flags `schema_conflict`. When this happens:
+- a single link becomes an `AlterField` (JSON column → ForeignKey);
+- a list link becomes a `RemoveField` of the empty JSON column, plus a new link table.
+
+That's why migration `0002_full_ocsf_scope` has 3 `RemoveField` steps: `graph.edges`, `graph.nodes` and `sbom.software_components`. No data was lost, because all three were empty. Any other `RemoveField` or `DeleteModel` in a generated migration is a bug and must not be applied.
+
 This was tested end to end on a scratch copy: a new object and a new field appeared in Admin and the API with no code edits, a removed field kept all its stored values, and a second run said "No changes".
 
 ## 5. Validation flow
@@ -100,6 +106,14 @@ The same rules run whichever way the data comes in, so Admin can't bypass them.
 | `GET/PUT/PATCH/DELETE /api/entities/<name>/records/<id>/` | Read, update, delete |
 | `GET /api/graph/` | Entity relationship graph (used by the relationship map) |
 
+Extras:
+- `?kind=log|component` on the entity list.
+- `?q=` (search) and `?limit=` on the record list.
+- `?format=ocsf` on one record, which returns nested OCSF JSON.
+- If you're not signed in, every endpoint returns `401`.
+- Writes need an `X-CSRFToken` header.
+- Full details are in `README.md` §6.
+
 A new UI only needs this API. The `neon/` frontend is an example of a custom UI built on the same layer.
 
 ## 7. Key decisions
@@ -107,13 +121,13 @@ A new UI only needs this API. The `neon/` frontend is an example of a custom UI 
 1. **Generate real model code, not dynamic models at runtime.** `models.py` is ordinary Django, so migrations, Admin and tooling work as normal, and changes can be reviewed in a diff.
 2. **The ledger is the memory.** It's what makes "never destroy data" possible: the app knows what it generated before, even after OCSF removes something.
 3. **Links are shared, not copied.** A Log links to one stored User instead of carrying its own copy, which avoids duplicates. The cost is that editing a User changes every Log that shows it (see `SCHEMA_SUPPORT.md` §4).
-4. **Scope is a setting.** `OCSF_EVENT_CLASSES`, `OCSF_ALL_OBJECTS`, `OCSF_OBJECT_DEPTH` and `OCSF_PROFILES` decide what's generated. Today it's all 80 classes, all 196 objects and the `host` profile.
+4. **Scope is a setting.** `OCSF_EVENT_CLASSES`, `OCSF_ALL_OBJECTS`, `OCSF_OBJECT_DEPTH` and `OCSF_PROFILES` decide what's generated. Today it's all 80 classes, all 196 objects and the `host` profile. While `OCSF_ALL_OBJECTS` is on, the depth limit no longer decides which objects are included (every object is). It only records each object's distance from the nearest Log.
 5. **SQLite.** Simple for a single developer. Nothing is SQLite-specific, so moving to Postgres is a settings change.
 6. **Nothing is silent.** Skipped or simplified schema parts are printed and written to `generated/schema_report.md`.
 
 ## 8. Testing
 
-- **`python manage.py test`: 47 automated tests.** They cover:
+- **`python manage.py test`: 48 automated tests.** They cover:
   - the loader (inheritance, profiles, depth)
   - data safety (deprecated fields kept, repeatable output, no migration needed)
   - validation (required fields, types, enums, constraints, invalid input)
