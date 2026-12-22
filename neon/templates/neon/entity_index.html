@@ -1,15 +1,14 @@
 {% extends 'neon/base.html' %}
 {% load neon_tags %}
 {% block h1 %}{{ title }} <span class="ocsf-name">{% if kind == 'event' %}OCSF event classes{% else %}OCSF objects{% endif %}</span>{% endblock %}
-{% block say %}{% if kind == 'event' %}The Archive: {{ items|length }} Log types on file.{% else %}Parts Market open: {{ items|length }} Component types.{% endif %}{% endblock %}
-{% block purpose %}{% if kind == 'event' %}Logs record something that happened, like a sign-in or a network connection. Pick one to see its entries or add a new one. Use the filter to find one fast.{% else %}Components are the reusable parts that Logs link to: users, devices, endpoints and more. Tier shows how many links away from a Log each one sits; standalone ones are not linked from any Log.{% endif %}{% endblock %}
+{% block purpose %}{% if kind == 'event' %}Logs record something that happened, like a sign-in or a network connection. Pick one to see its records or add a new one. Use the filter to find one fast.{% else %}Components are the reusable parts that Logs link to: users, devices, endpoints and more. Tier shows how many links away from a Log each one sits; standalone ones are not linked from any Log.{% endif %}{% endblock %}
 
 {% block content %}
 <div x-data="{ q: '', has(n) { return !this.q || n.includes(this.q.toLowerCase().trim()); } }">
   <div class="row mb-5">
     <label class="search"><svg class="i"><use href="#i-search"/></svg><span class="sr-only">Filter {{ title }}</span>
       <input type="search" x-model="q" placeholder="{% if kind == 'event' %}Filter by name, e.g. file or dns{% else %}Filter by name, e.g. device{% endif %}"></label>
-    <span class="muted">{{ items|length }} {% if kind == 'event' %}Log types in {{ groups|length }} categories{% else %}Component types{% endif %}, {{ in_use }} in use.{% if kind == 'event' %} Categories and Logs with entries come first.{% endif %}</span>
+    <span class="muted">{{ items|length }} {% if kind == 'event' %}Log types in {{ groups|length }} categories{% else %}Component types{% endif %}, {{ in_use }} in use.{% if kind == 'event' %} Categories and Logs with records come first.{% endif %}</span>
   </div>
   {% if groups|length > 1 %}
   <nav class="row mb-6" aria-label="Jump to a group" x-show="!q">
@@ -21,19 +20,19 @@
     <h2 class="mb-1">{{ g.title }} <span class="ocsf-name">{{ g.ocsf }}</span> <span class="dim mono" style="font-size:.9rem">{{ g.items|length }}</span></h2>
     <p class="muted mb-4" style="font-size:.95rem">{{ g.note|truncatewords:30 }}</p>
     {% if kind == 'event' %}
-    <div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr))">
+    <div class="cards wide">
       {% for it in g.items %}
-      <div class="panel{% if it.count %} accent-m{% endif %}" x-show="has('{{ it.key|escapejs }}')">
+      <div class="panel" x-show="has('{{ it.key|escapejs }}')">
         <div class="in flex flex-col gap-3 h-full">
           <div class="flex justify-between items-start gap-3">
             <div><h3>{{ it.caption }}</h3><div class="ocsf-name">{{ it.name }}, class_uid {{ it.class_uid }}</div></div>
-            <span class="tile-count{% if not it.count %} dim{% endif %}" style="font-size:1.6rem" aria-label="{{ it.count|count_noun:'entry,entries' }}" data-count="{{ it.count }}">{{ it.count }}</span>
+            <span class="count-big{% if not it.count %} dim{% endif %}" aria-label="{{ it.count|count_noun:'record,records' }}" data-count="{{ it.count }}">{{ it.count }}</span>
           </div>
           <p class="muted" style="font-size:.95rem">{{ it.description|truncatewords:22 }}</p>
-          <p class="dim" style="font-size:.9rem"><span class="req req-req">◆ {{ it.checks }} required check{{ it.checks|pluralize }}</span>{% if it.required_manual %}: {{ it.required_manual|join:", " }}{% endif %}{% for gr in it.groups %}, one of {{ gr }}{% endfor %}.</p>
+          <p class="dim" style="font-size:.9rem"><span class="req req-req">{{ it.checks }} required check{{ it.checks|pluralize }}</span>{% if it.required_manual %}: {{ it.required_manual|join:", " }}{% endif %}{% for gr in it.groups %}, one of {{ gr }}{% endfor %}.</p>
           <div class="row mt-auto">
-            <a class="btn btn-sm" href="{{ it.url }}"><svg class="i"><use href="#i-log"/></svg>Open entries</a>
-            <a class="btn btn-sm btn-primary" href="{{ it.new_url }}"><svg class="i"><use href="#i-plus"/></svg>New entry</a>
+            <a class="btn btn-sm" href="{{ it.url }}"><svg class="i"><use href="#i-log"/></svg>Open records</a>
+            <a class="btn btn-sm" href="{{ it.new_url }}"><svg class="i"><use href="#i-plus"/></svg>New record</a>
           </div>
         </div>
       </div>
@@ -44,7 +43,7 @@
       {% for it in g.items %}
       <a class="panel card-link" href="{{ it.url }}" x-show="has('{{ it.key|escapejs }}')">
         <div class="in flex flex-col gap-2 h-full">
-          <div class="flex justify-between gap-2"><span class="tier">{% if it.depth %}tier {{ it.depth }}{% else %}standalone{% endif %}</span><span class="mono {% if not it.count %}dim{% endif %}">{{ it.count|count_noun:"entry,entries" }}</span></div>
+          <div class="flex justify-between gap-2"><span class="tier">{% if it.depth %}Tier {{ it.depth }}{% else %}Standalone{% endif %}</span><span class="mono {% if not it.count %}dim{% endif %}">{{ it.count|count_noun:"record,records" }}</span></div>
           <h3>{{ it.caption }} <span class="ocsf-name">{{ it.name }}</span></h3>
           <p class="muted" style="font-size:.93rem">{{ it.description|truncatewords:18 }}</p>
         </div>

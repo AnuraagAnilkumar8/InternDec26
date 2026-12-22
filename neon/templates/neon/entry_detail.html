@@ -1,24 +1,17 @@
 {% extends 'neon/base.html' %}
 {% load neon_tags %}
 {% block h1 %}{{ obj }} <span class="ocsf-name">{{ ent.name }} #{{ obj.pk }}</span>{% endblock %}
-{% block purpose %}One {{ ent.caption }} entry: its values, what it links to, and what still needs attention.{% endblock %}
+{% block purpose %}One {{ ent.caption }} record: its values, what it links to, and what still needs attention.{% endblock %}
 {% block actions %}
-  <a class="btn btn-primary" href="{{ edit_url }}"><svg class="i"><use href="#i-edit"/></svg>Edit entry</a>
+  <a class="btn btn-primary" href="{{ edit_url }}"><svg class="i"><use href="#i-edit"/></svg>Edit record</a>
   <button class="btn btn-danger" type="button" @click="$dispatch('open-delete')"><svg class="i"><use href="#i-trash"/></svg>Delete</button>
 {% endblock %}
 
 {% block content %}
-<div class="dossier-head" data-dossier="{{ ent.name }} #{{ obj.pk }}">
-  <svg class="i"><use href="#i-file"/></svg>
-  <span class="file">{{ ent.name }}_{{ obj.pk|stringformat:"05d" }}.ocsf</span>
-  <span>{{ filled|length }} field{{ filled|length|pluralize }} // {{ used_by|length }} inbound link{{ used_by|length|pluralize }}</span>
-  <span class="bar" aria-hidden="true"><i></i></span>
-  <span class="state">decrypted</span>
-</div>
 <div class="mb-5 row">
-  {% if errors %}<span class="chip chip-err"><svg class="i"><use href="#i-damage"/></svg>Damage: {{ errors|length }} required field{{ errors|length|pluralize }} missing or invalid</span>
-  {% elif warnings %}<span class="chip chip-warn"><svg class="i"><use href="#i-warn"/></svg>Warning: {{ warnings|length }} recommended field{{ warnings|length|pluralize }} empty</span>
-  {% else %}<span class="chip chip-heal"><svg class="i"><use href="#i-ok"/></svg>OK: all recommended fields filled</span>{% endif %}
+  {% if errors %}<span class="chip chip-err"><svg class="i"><use href="#i-damage"/></svg>{{ errors|length }} required field{{ errors|length|pluralize }} missing or invalid</span>
+  {% elif warnings %}<span class="chip chip-warn"><svg class="i"><use href="#i-warn"/></svg>{{ warnings|length }} recommended field{{ warnings|length|pluralize }} empty</span>
+  {% else %}<span class="chip "><svg class="i"><use href="#i-ok"/></svg>All recommended fields filled</span>{% endif %}
   <span class="muted">Created {{ obj.ocsf_created_at|date:"Y-m-d H:i" }}, updated {{ obj.ocsf_updated_at|timesince }} ago</span>
 </div>
 
@@ -35,12 +28,12 @@
               {% if row.links is not None %}
                 <div class="links">{% for l in row.links %}<a class="link-chip" href="{{ l.url }}"><svg class="i"><use href="#i-link"/></svg>{{ l.label }}</a>{% endfor %}</div>
               {% else %}{% fmt row.spec obj %}{% endif %}
-              {% if row.spec.deprecated %}<div class="note chip-warn" style="background:none">Deprecated: no longer in the schema, kept for your data.</div>{% endif %}
+              {% if row.spec.deprecated %}<div class="note field-msg warn">Deprecated: no longer in the schema, kept for your data.</div>{% endif %}
               {% for i in row.issues %}{% if i.code != 'recommended' %}<div class="note field-msg {% if i.level == 'error' %}err{% else %}warn{% endif %}"><svg class="i"><use href="#i-{% if i.level == 'error' %}damage{% else %}warn{% endif %}"/></svg>{{ i.message }}</div>{% endif %}{% endfor %}
             </div>
           {% endfor %}
         </div>
-        {% else %}<p class="muted">No values yet. Use Edit entry to fill some in.</p>{% endif %}
+        {% else %}<p class="muted">No values yet. Use Edit record to fill some in.</p>{% endif %}
       </div>
     </section>
 
@@ -67,8 +60,8 @@
       <div class="in">
         <div class="panel-title"><h2 id="u-title">Linked from</h2></div>
         {% for u in used_by %}
-          <div class="flex justify-between gap-3 py-2" style="border-bottom:1px dashed var(--edge)"><a href="{{ u.url }}">{{ u.label }}</a><span class="muted">{{ u.entity }}, via {{ u.via }}</span></div>
-        {% empty %}<p class="muted">Nothing links to this entry yet.</p>{% endfor %}
+          <div class="split-row"><a href="{{ u.url }}">{{ u.label }}</a><span class="muted">{{ u.entity }}, via {{ u.via }}</span></div>
+        {% empty %}<p class="muted">Nothing links to this record yet.</p>{% endfor %}
       </div>
     </section>
     <section class="panel" aria-labelledby="j-title">
@@ -84,15 +77,15 @@
 </div>
 
 <div class="overlay" x-data="{ open: false }" x-show="open" x-cloak @open-delete.window="open = true; $nextTick(() => $refs.cancel.focus())" @keydown.escape.window="open = false" @click.self="open = false" role="dialog" aria-modal="true" aria-labelledby="del-title">
-  <div class="modal-box danger">
+  <div class="modal-box">
     <form class="in" method="post" action="{{ delete_url }}"
-          @submit.prevent="if ($el.dataset.busy) return; $el.dataset.busy = '1'; (window.neonMotion ? window.neonMotion.shatter($el.closest('.modal-box')) : Promise.resolve()).then(() => $el.submit())">
+          @submit.prevent="if ($el.dataset.busy) return; $el.dataset.busy = '1'; $el.submit()">
       {% csrf_token %}
-      <div class="flex gap-3 items-center" style="color:var(--red)"><svg class="i" style="width:32px;height:32px"><use href="#i-damage"/></svg><h2 id="del-title">Delete "{{ obj }}"?</h2></div>
-      <p>This can't be undone. The {{ ent.caption }} entry and its values are removed for good.</p>
-      {% if used_by %}<p class="field-msg warn"><svg class="i"><use href="#i-warn"/></svg>{{ used_by|length }} entr{{ used_by|length|pluralize:"y links,ies link" }} to it, so the delete will be refused until you remove those links.</p>{% endif %}
+      <div class="flex gap-3 items-center" style="color:var(--err)"><svg class="i" style="width:28px;height:28px"><use href="#i-damage"/></svg><h2 id="del-title">Delete "{{ obj }}"?</h2></div>
+      <p>This can't be undone. The {{ ent.caption }} record and its values are removed for good.</p>
+      {% if used_by %}<p class="field-msg warn"><svg class="i"><use href="#i-warn"/></svg>{{ used_by|length }} record{{ used_by|length|pluralize:" links,s link" }} to it, so the delete will be refused until you remove those links.</p>{% endif %}
       <div class="row justify-end">
-        <button class="btn btn-ghost" type="button" x-ref="cancel" @click="open = false">Keep entry</button>
+        <button class="btn btn-ghost" type="button" x-ref="cancel" @click="open = false">Keep record</button>
         <button class="btn btn-danger" type="submit"><svg class="i"><use href="#i-trash"/></svg>Delete for good</button>
       </div>
     </form>

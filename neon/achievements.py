@@ -1,4 +1,4 @@
-"""Achievement rules. Each rule reads the quest log; nothing is stored except the unlock."""
+"""Achievement rules. Each rule reads the activity log; nothing is stored except the unlock."""
 from dataclasses import dataclass
 from typing import Callable
 
@@ -35,10 +35,14 @@ def _clean_streak():
     return best
 
 
-def _visited_logs():
+def explored():
+    """Names of the Log types whose record list has been opened."""
     logs = {e['name'] for e in registry.entities('event')}
-    seen = set(_player().filter(kind='visit', entity__in=logs).values_list('entity', flat=True))
-    return len(seen)
+    return set(_player().filter(kind='visit', entity__in=logs).values_list('entity', flat=True))
+
+
+def _visited_logs():
+    return len(explored())
 
 
 def _components_used():
@@ -47,23 +51,23 @@ def _components_used():
 
 
 ACHIEVEMENTS = [
-    Achievement('first_entry', 'First entry', 'Save your first entry of any kind.', 'spark', 1,
+    Achievement('first_entry', 'First record', 'Save your first record of any kind.', 'spark', 1,
                 lambda: min(1, _player().filter(kind='create').count())),
-    Achievement('mission_zero', 'Mission 0 cleared', 'Finish the guided tutorial mission.', 'flag', 1,
+    Achievement('mission_zero', 'Guided start', 'Finish the guided first record.', 'flag', 1,
                 lambda: min(1, _player().filter(kind='tutorial').count())),
-    Achievement('scout', 'Scout', 'Open the entry lists of 10 different Log types.', 'compass',
+    Achievement('scout', 'Scout', 'Open the record lists of 10 different Log types.', 'compass',
                 min(10, max(1, len(registry.entities('event')))), _visited_logs),
-    Achievement('explorer', 'Explored every Log', 'Open the entry list of every Log type. The long haul.', 'compass',
+    Achievement('explorer', 'Explored every Log', 'Open the record list of every Log type.', 'compass',
                 max(1, len(registry.entities('event'))), _visited_logs),
-    Achievement('flawless', '10 saves with zero errors', 'Save 10 entries in a row without a single blocked attempt.',
+    Achievement('flawless', '10 saves with zero errors', 'Save 10 records in a row without a single blocked attempt.',
                 'shield', 10, _clean_streak),
-    Achievement('linked', 'Linked up', 'Save an entry that links to another Component.', 'link', 1,
+    Achievement('linked', 'Linked up', 'Save a record that links to another Component.', 'link', 1,
                 lambda: min(1, _player().filter(kind__in=('create', 'update'), linked=True).count())),
-    Achievement('spotless', 'Spotless', 'Save an entry with no warnings at all.', 'star', 1,
+    Achievement('spotless', 'Spotless', 'Save a record with no warnings at all.', 'star', 1,
                 lambda: min(1, _player().filter(kind__in=('create', 'update'), warnings=0).count())),
     Achievement('cartographer', 'Cartographer', 'Open the relationship map.', 'map', 1,
                 lambda: min(1, _player().filter(kind='map').count())),
-    Achievement('collector', 'Collector', 'Create entries in 5 different Components.', 'grid', 5, _components_used),
+    Achievement('collector', 'Collector', 'Create records in 5 different Components.', 'grid', 5, _components_used),
     Achievement('courier', 'Data courier', 'Import a full OCSF JSON event.', 'download', 1,
                 lambda: min(1, _player().filter(kind='import').count())),
 ]

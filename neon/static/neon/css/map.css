@@ -1,0 +1,49 @@
+/* Relationship map: three columns joined by threads. */
+.map-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 20px; }
+.finder { position: relative; width: min(100%, 320px); }
+.finder ul { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-sm); box-shadow: var(--shadow); }
+.finder li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 38px; padding: 4px 10px; border-radius: var(--r-sm); cursor: pointer; }
+.finder li[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }
+.finder li small { color: var(--dim); } .finder li.none { color: var(--muted); cursor: default; }
+.trail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.trail span + span::before { content: '/'; color: var(--dim); margin-right: 8px; }
+
+.map-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 280px minmax(0, 1.15fr); gap: 84px; align-items: start; }
+.map-threads { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.map-threads path { fill: none; stroke: var(--line-strong); stroke-width: 1.2; opacity: .6; stroke-linecap: round; }
+.map-threads .need { stroke: var(--wire); stroke-width: 2.2; opacity: 1; }
+.map-threads .hot { stroke: var(--accent); stroke-width: 3; opacity: 1; }
+.map-col { position: relative; min-width: 0; }
+.map-col > h2 { margin-bottom: 10px; }
+.map-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.map-col h3 { font-size: .9rem; font-weight: 600; color: var(--muted); margin: 10px 0 6px; }
+.map-out li:first-child h3 { margin-top: 0; }
+
+.map-focus { position: sticky; top: calc(var(--bar-h) + 20px); padding: 18px 20px; background: var(--surface); border: 2px solid var(--accent); border-radius: var(--r); }
+.map-focus > div { display: flex; flex-direction: column; gap: 8px; }
+.map-focus h2 { font-size: 1.45rem; overflow-wrap: anywhere; } .map-focus h2:focus { outline: none; }
+.map-focus .desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+
+.map-row { display: flex; gap: 4px; }
+.map-node, .map-fold, .map-more { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); cursor: pointer; text-align: left; }
+.map-node { flex: 1; width: 100%; min-width: 0; min-height: 44px; padding: 6px 12px; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
+.map-node:hover, .map-fold:hover, .map-more:hover { border-color: var(--accent); }
+.map-node:hover strong { color: var(--accent); }
+.map-more { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 58px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.map-more svg.i, .map-fold svg.i { transition: transform .15s; }
+[aria-expanded="true"] > svg.i { transform: rotate(90deg); }
+.map-out li.deep { margin-left: calc(var(--deep) * 22px); padding-left: 10px; border-left: 2px solid var(--accent-soft); }
+.map-out li.deep .map-node { min-height: 38px; }
+.map-group + .map-group { margin-top: 6px; }
+.map-group ul { margin: 6px 0 12px; }
+.map-fold { width: 100%; min-height: 42px; padding: 4px 12px; display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.map-fold[aria-expanded="true"] { background: transparent; border-color: transparent; padding-left: 0; color: var(--muted); }
+.map-fold small { margin-left: auto; font-weight: 400; color: var(--dim); }
+.map-also ul { gap: 0; margin-top: 6px; } .map-also .link-btn { text-decoration: none; text-align: left; } .map-also .link-btn:hover { text-decoration: underline; }
+
+@media (max-width: 1180px) { .map-stage { grid-template-columns: minmax(0, 1fr) 230px minmax(0, 1.1fr); gap: 48px; } }
+@media (max-width: 980px) {
+  .map-stage { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .map-focus { position: static; order: -2; } .map-out { order: -1; } .map-threads { display: none; }
+  .map-out li.deep { margin-left: calc(var(--deep) * 12px); }
+}

@@ -1,0 +1,23 @@
+<script nonce="{{ request.csp_nonce }}">
+  /* Theme and effects before first paint, so the page never flashes the wrong one.
+     Theme: saved 'light' / 'dark', otherwise the system setting (and it follows changes).
+     Effects: 'full' | 'calm' | 'off'; with nothing saved, prefers-reduced-motion means 'off'. */
+  (function () {
+    var root = document.documentElement, store = {};
+    try { store = window.localStorage; } catch (e) { /* storage blocked: use defaults */ }
+    var dark = matchMedia('(prefers-color-scheme: dark)');
+    window.neonApplyTheme = function () {
+      var t = store['neon.theme'];
+      return (root.dataset.theme = t === 'light' || t === 'dark' ? t : (dark.matches ? 'dark' : 'light'));
+    };
+    window.neonApplyTheme();
+    dark.addEventListener('change', function () {
+      var shown = window.neonApplyTheme();
+      if (window.Alpine && Alpine.store('prefs')) Alpine.store('prefs').shown = shown;
+    });
+    var fx = { '1': 'full', '0': 'off' }[store['neon.fx']] || store['neon.fx'];
+    if (['full', 'calm', 'off'].indexOf(fx) < 0) fx = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : 'full';
+    root.classList.remove('fx-off');
+    root.classList.add('fx-' + fx);
+  })();
+</script>

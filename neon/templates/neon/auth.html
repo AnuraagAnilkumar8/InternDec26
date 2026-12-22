@@ -1,25 +1,26 @@
 {% load static %}<!DOCTYPE html>
-<html lang="en" class="fx-off">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <link rel="icon" href="{% static 'neon/favicon.svg' %}" type="image/svg+xml">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>{{ title }} | OCSF Neon</title>
-  <link rel="stylesheet" href="{% static 'neon/css/neon.css' %}?v={{ asset_v }}">
+  <title>{{ title }} | OCSF Workbench</title>
+  {% include 'neon/partials/head_prefs.html' %}
+  <link rel="stylesheet" href="{% static 'neon/css/app.css' %}?v={{ asset_v }}">
 </head>
 <body class="auth-page">
   {% include 'neon/partials/icons.html' %}
   <main class="auth-wrap" id="main">
-    <div class="auth-brand"><svg class="i"><use href="#i-logo"/></svg>OCSF <span>NEON</span></div>
-    <section class="panel accent auth-card" aria-labelledby="auth-title"><div class="in">
+    <div class="logo"><svg class="i logo-mark"><use href="#i-logo"/></svg>OCSF Workbench</div>
+    <section class="panel auth-card" aria-labelledby="auth-title"><div class="in">
       {% if mode == 'login' %}
         <h1 id="auth-title">Sign in</h1>
-        <p class="muted">Jack in to Lantern Reach. Only signed-in operators can see or change entries.</p>
+        <p class="muted">Only signed-in people can see or change records.</p>
         {% if lockout %}
-          <p class="field-msg err" role="alert"><svg class="i"><use href="#i-damage"/></svg>Damage: {{ lockout }}</p>
+          <p class="field-msg err" role="alert"><svg class="i"><use href="#i-damage"/></svg>{{ lockout }}</p>
         {% elif form.non_field_errors %}
-          <p class="field-msg err" role="alert"><svg class="i"><use href="#i-damage"/></svg>Damage: wrong username or password. Check both and try again.</p>
+          <p class="field-msg err" role="alert"><svg class="i"><use href="#i-damage"/></svg>Wrong username or password. Check both and try again.</p>
         {% endif %}
         <form method="post" novalidate>{% csrf_token %}
           <input type="hidden" name="next" value="{{ next }}">
@@ -33,7 +34,7 @@
         <h1 id="auth-title">Create your account</h1>
         <p class="muted">First run: there are no accounts yet. This one becomes the owner, and can also use Admin. This page only opens on the computer running the app.</p>
         {% if form.errors %}
-          <p class="field-msg err" role="alert"><svg class="i"><use href="#i-damage"/></svg>Damage: fix the fields marked below.</p>
+          <p class="field-msg err" role="alert"><svg class="i"><use href="#i-damage"/></svg>Fix the fields marked below.</p>
         {% endif %}
         <form method="post" novalidate>{% csrf_token %}
           <label class="auth-field"><span>Username</span>
@@ -50,11 +51,11 @@
         </form>
       {% else %}
         <h1 id="auth-title">Setup needed</h1>
-        <p class="field-msg warn"><svg class="i"><use href="#i-warn"/></svg>Warning: this app has no accounts yet.</p>
+        <p class="field-msg warn"><svg class="i"><use href="#i-warn"/></svg>This app has no accounts yet.</p>
         <p class="muted">For safety, the first account can only be created on the computer running the app. Open it there at http://127.0.0.1:8000/ and create the account, then sign in here.</p>
       {% endif %}
     </div></section>
-    <p class="dim auth-foot">OCSF {{ hud.version }} // sessions end after 12 hours</p>
+    <p class="dim auth-foot">OCSF {{ hud.version }}. You stay signed in for up to 12 hours.</p>
   </main>
 </body>
 </html>

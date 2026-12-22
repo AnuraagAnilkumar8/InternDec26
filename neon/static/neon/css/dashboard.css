@@ -1,0 +1,36 @@
+/* Dashboard: progress strip and category tiles that open in place. */
+.progress { display: grid; grid-template-columns: 1fr 1.1fr 1.5fr; }
+.progress > div { padding: 18px 22px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.progress > div + div { border-left: 1px solid var(--line); }
+.progress .btn { flex: none; }
+
+/* .cat is not a box itself: its tile and its details are both grid items. "dense" lets the next
+   tiles fill the row, so the details open under that row and the clicked tile stays where it is. */
+.tiles { grid-auto-flow: dense; }
+.cat { display: contents; }
+.cat-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-content: space-between; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); text-align: left; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.cat-head:hover { border-color: var(--accent); }
+.cat-head:active, .cat.open .cat-head { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.cat-name { font-size: 1.05rem; font-weight: 700; line-height: 1.25; }
+.cat-head .segs { grid-column: 1 / -1; display: flex; gap: 3px; }
+.segs i { flex: 1; height: 8px; border-radius: 2px; background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); }
+.segs i.on { background: var(--accent); box-shadow: none; }
+.cat-head svg.i { justify-self: end; color: var(--dim); transition: transform .2s; }
+.cat-head[aria-expanded="true"] svg.i { transform: rotate(90deg); }
+.cat-body { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 32px; padding: 20px; background: var(--surface); border: 1px solid var(--accent); border-radius: var(--r); }
+.cat-logs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 2px 16px; }
+.cat-logs li { display: flex; align-items: center; }
+.cat-logs a { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 40px; padding: 2px 8px; border-radius: var(--r-sm); color: var(--ink); text-decoration: none; }
+.cat-logs a:hover { background: var(--accent-soft); color: var(--accent); }
+.cat-logs a.to-map { flex: none; width: 40px; justify-content: center; color: var(--dim); }
+.cat-logs .dim { margin-left: auto; }
+.tick { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 50%; font-size: .72rem; }
+.tick.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.cat-rec { display: flex; flex-direction: column; padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.cat-rec:last-child { border-bottom: 0; } .cat-rec:hover strong { color: var(--accent); text-decoration: underline; }
+
+@media (max-width: 1100px) {
+  .progress { grid-template-columns: minmax(0, 1fr); }
+  .progress > div + div { border-left: 0; border-top: 1px solid var(--line); }
+  .cat-body { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+}

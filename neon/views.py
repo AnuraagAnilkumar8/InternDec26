@@ -1,5 +1,4 @@
 import json
-from datetime import timedelta
 
 from django.contrib import messages
 from django.core.paginator import Paginator
@@ -8,12 +7,14 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import strip_tags
 from django.utils.timesince import timesince
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from ocsf import api, records, registry, validation
 
-from . import achievements
+from . import achievements, picture, readlog, samples
 from .context_processors import hud_status
 from .models import AchievementUnlock, Activity
 
@@ -36,38 +37,50 @@ def list_url(ent):
     return reverse('neon:entity_list', args=[FRIENDLY[ent['kind']][2], ent['name']])
 
 
-def boot(request):
-    return render(request, 'neon/boot.html')
+def home(request):
+    """The front page: paste a log, see each value find its place in OCSF."""
+    cats = registry.info()['categories']
+    types = {}
+    for ent in registry.entities('event'):
+        types.setdefault(cats[ent['category']]['caption'], []).append((ent['name'], ent['caption']))
+    return render(request, 'neon/home.html', {
+        'title': 'Turn a log into OCSF', 'tries': samples.TRY, 'types': sorted(types.items()),
+        'page_data': {'tries': samples.TRY, 'first': readlog.read(samples.TRY[0]['raw']), 'version': registry.info().get('ocsf_version')},
+    })
 
 
-# -- the city: the main page, a hub of locations ------------------------------
-# Order matches the hero towers in js/city.js (left to right).
-LOCATIONS = [
-    ('components', 'Components', 'Parts Market', 'objects', 'The reusable parts Logs link to: users, devices, endpoints.'),
-    ('logs', 'Logs', 'The Archive', 'event classes', 'Records of things that happened, like sign-ins and connections.'),
-    ('hud', 'HUD', 'Ops Spire', 'dashboard', 'Counts per category, recent activity and what to do next.'),
-    ('map', 'Map', 'Relay Mast', 'schema graph', 'How every Log links to its Components, as a skill tree.'),
-    ('quests', 'Quest log', 'Job Board', 'activity', 'Everything that happened here, newest first.'),
-    ('achievements', 'Achievements', 'Hall of Records', 'milestones', 'Badges for learning OCSF.'),
-]
-LOC_INDEX = {key: i for i, (key, *_rest) in enumerate(LOCATIONS)}
+@require_POST
+def read_log(request):
+    """Read a pasted log for the front page. Nothing is stored; saving goes through the normal API."""
+    try:
+        body = json.loads(request.body)
+        raw, entity = body['raw'], body.get('entity') or ''
+        place = [{'path': str(p['path']), 'start': int(p['start']), 'end': int(p['end'])} for p in body.get('place', [])[:50]]
+        drop = [str(p) for p in body.get('drop', [])[:50]]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return JsonResponse({'ok': False, 'error': 'Could not read the request.'}, status=400)
+    if not isinstance(raw, str) or len(raw) > readlog.MAX_LENGTH:
+        return JsonResponse({'ok': False, 'error': f'Paste one log at a time, up to {readlog.MAX_LENGTH:,} characters.'}, status=400)
+    ent = registry.entity(entity) if entity and isinstance(entity, str) else None
+    if entity and (not ent or ent['kind'] != 'event'):
+        return JsonResponse({'ok': False, 'error': 'Unknown log type.'}, status=400)
+    if any(not 0 <= p['start'] < p['end'] <= len(raw) for p in place):
+        return JsonResponse({'ok': False, 'error': 'That piece is not in the log.'}, status=400)
+    return JsonResponse({'ok': True, **readlog.read(raw, entity, place, drop)})
 
 
-def _loc_for(act):
-    if act.kind in ('achievement', 'tutorial'):
-        return LOC_INDEX['achievements']
-    if act.kind == 'map':
-        return LOC_INDEX['map']
-    if act.kind == 'fail':
-        return LOC_INDEX['hud']
-    ent = registry.entity(act.entity) if act.entity else None
-    if ent:
-        return LOC_INDEX['logs'] if ent['kind'] == 'event' else LOC_INDEX['components']
-    return LOC_INDEX['quests']
+def home_classic(request):
+    """The previous front page, kept as a backup. Not in the menu."""
+    data = samples.page_data()
+    return render(request, 'neon/home_classic.html', {
+        'title': 'What OCSF does', 'samples': data['samples'], 'shape': data['shape'], 'questions': data['questions'],
+        'page_data': {'samples': data['samples'], 'questions': data['questions'], 'version': registry.info().get('ocsf_version')},
+    })
 
 
+# -- recent activity as JSON -------------------------------------------------
 FEED_VERB = {'create': 'New', 'update': 'Updated', 'delete': 'Deleted', 'fail': 'Save blocked', 'achievement': 'Achievement',
-             'tutorial': 'Mission 0 cleared', 'map': 'Map opened', 'import': 'Imported'}
+             'tutorial': 'Finished the guided first record', 'map': 'Map opened', 'import': 'Imported'}
 FEED_TONE = {'create': 'heal', 'import': 'heal', 'delete': 'err', 'fail': 'err', 'achievement': 'warn', 'tutorial': 'warn'}
 
 
@@ -80,11 +93,11 @@ def _feed_item(act, now):
         'id': act.pk, 'kind': act.kind, 'verb': FEED_VERB.get(act.kind, act.kind), 'label': act.label,
         'entity': act.entity, 'caption': ent['caption'] if ent else '', 'friendly': ('Log' if ent and ent['kind'] == 'event' else 'Component') if ent else '',
         'url': url, 'iso': act.created_at.isoformat(), 'ago': timesince(act.created_at, now).split(',')[0] + ' ago',
-        'demo': act.demo, 'tone': FEED_TONE.get(act.kind, 'ok'), 'loc': _loc_for(act),
+        'demo': act.demo, 'tone': FEED_TONE.get(act.kind, 'ok'),
     }
 
 
-def _city_numbers():
+def _numbers():
     ents = registry.entities()
     counts = {e['name']: api.count(e['name']) for e in ents}
     logs = sum(counts[e['name']] for e in ents if e['kind'] == 'event')
@@ -101,44 +114,8 @@ def _city_numbers():
     }
 
 
-def _hourly(now):
-    """Entries written per hour over the last 24 hours (real activity, demo included)."""
-    since = now - timedelta(hours=24)
-    buckets = [0] * 24
-    for ts in Activity.objects.filter(kind__in=('create', 'import'), created_at__gte=since).values_list('created_at', flat=True):
-        idx = min(23, int((ts - since).total_seconds() // 3600))
-        buckets[idx] += 1
-    return buckets
-
-
-def city(request):
-    now = timezone.now()
-    n = _city_numbers()
-    stat = {
-        'components': f"{n['components']} entr{'y' if n['components'] == 1 else 'ies'}",
-        'logs': f"{n['logs']} entr{'y' if n['logs'] == 1 else 'ies'}",
-        'hud': f"{n['total']} entr{'y' if n['total'] == 1 else 'ies'} in all",
-        'map': f"{n['component_kinds'] + n['log_kinds']} nodes",
-        'quests': f"{n['quests']} event{'' if n['quests'] == 1 else 's'}",
-        'achievements': f"{n['achievements']} of {n['achievements_total']} unlocked",
-    }
-    urls = {'components': reverse('neon:entity_index', args=['components']), 'logs': reverse('neon:entity_index', args=['logs']),
-            'hud': reverse('neon:hud'), 'map': reverse('neon:map'), 'quests': reverse('neon:quests'),
-            'achievements': reverse('neon:achievements')}
-    locs = [{'key': k, 'i': i, 'name': name, 'place': place, 'ocsf': ocsf, 'about': about, 'url': urls[k], 'stat': stat[k]}
-            for i, (k, name, place, ocsf, about) in enumerate(LOCATIONS)]
-    feed = [_feed_item(a, now) for a in Activity.objects.exclude(kind='visit')[:12]]
-    hourly = _hourly(now)
-    return render(request, 'neon/city.html', {
-        'title': 'Lantern Reach', 'locations': locs, 'numbers': n, 'feed': feed,
-        'feed_json': {'items': feed, 'latest': feed[0]['id'] if feed else 0},
-        'hourly': hourly, 'hourly_max': max(hourly) or 1, 'has_demo': Activity.objects.filter(demo=True).exists(),
-        'crumbs': _crumbs(('City', None)),
-    })
-
-
 def feed(request):
-    """New quest-log events since ?after=<id>, for the city's live feed."""
+    """New activity since ?after=<id>."""
     now = timezone.now()
     try:
         after = int(request.GET.get('after') or 0)
@@ -146,38 +123,66 @@ def feed(request):
         after = 0
     qs = Activity.objects.exclude(kind='visit')
     items = [_feed_item(a, now) for a in (qs.filter(pk__gt=after)[:12] if after else qs[:12])]
-    return JsonResponse({'ok': True, 'items': items, 'numbers': _city_numbers()})
+    return JsonResponse({'ok': True, 'items': items, 'numbers': _numbers()})
 
 
+# Where the "next goal" button on the dashboard leads, per achievement ('explore' = the next unopened Log type).
+GOAL_ACTION = {
+    'first_entry': ('Add a record', '/entry/user/new/?tutorial=1'), 'mission_zero': ('Start', '/entry/user/new/?tutorial=1'),
+    'scout': ('Explore the next one', 'explore'), 'explorer': ('Explore the next one', 'explore'),
+    'flawless': ('Add a record', '/entry/user/new/'), 'linked': ('Add a linked record', '/entry/authentication/new/'),
+    'spotless': ('Add a record', '/entry/user/new/'), 'cartographer': ('Open the map', '/map/'),
+    'collector': ('Pick a Component', '/components/'), 'courier': ('Translate a sample log', '/'),
+}
+
+
+@never_cache   # going Back after exploring must show the new progress
 def hud(request):
-    info = registry.info()
-    logs = registry.entities('event')
-    log_counts = {e['name']: api.count(e['name']) for e in logs}
+    seen = achievements.explored()
+    logs = [{'name': e['name'], 'caption': e['caption'], 'count': api.count(e['name']), 'url': list_url(e),
+             'map_url': f"{reverse('neon:map')}?focus={e['name']}", 'seen': e['name'] in seen, 'category': e.get('category')}
+            for e in registry.entities('event')]
+    logs.sort(key=lambda l: (-l['count'], l['caption']))
     tiles = []
-    for name, cat in info.get('categories', {}).items():
-        cat_logs = [{'name': e['name'], 'caption': e['caption'], 'count': log_counts[e['name']],
-                     'url': list_url(e)} for e in logs if e.get('category') == name]
-        cat_logs.sort(key=lambda l: (-l['count'], l['caption']))
-        tiles.append({'name': name, 'caption': cat['caption'], 'uid': cat['uid'],
-                      'description': cat['description'], 'in_scope': bool(cat_logs),
-                      'logs': cat_logs, 'top_logs': cat_logs[:5], 'more_logs': max(0, len(cat_logs) - 5),
-                      'more_url': reverse('neon:entity_index', args=['logs']) + f'#cat-{name}',
-                      'count': sum(l['count'] for l in cat_logs)})
-    tiles.sort(key=lambda t: (not t['in_scope'], t['uid']))
+    for name, cat in registry.info().get('categories', {}).items():
+        members = [l for l in logs if l['category'] == name]
+        tiles.append({'name': name, 'caption': cat['caption'], 'uid': cat['uid'], 'description': cat['description'],
+                      'logs': members, 'count': sum(l['count'] for l in members), 'seen': sum(l['seen'] for l in members)})
+    tiles.sort(key=lambda t: (not t['logs'], t['uid']))
     comps = registry.entities('object')
     comp_counts = sorted(((api.count(e['name']), e) for e in comps), key=lambda x: (-x[0], x[1]['caption']))
     ach = achievements.status()
+    # Closest to done first; the guided record comes first for someone who has not saved anything.
+    todo = sorted((a for a in ach if not a['unlocked']), key=lambda a: (a['key'] != 'first_entry', -a['percent']))
+    next_log = next((l for l in logs if not l['seen']), None)
+    goal = todo[0] if todo else None
+    if goal:
+        text, url = GOAL_ACTION[goal['key']]
+        goal = {**goal, 'action': text, 'url': url if url != 'explore' else next_log['url'] if next_log else reverse('neon:entity_index', args=['logs'])}
     return render(request, 'neon/hud.html', {
-        'title': 'HUD', 'tiles': tiles,
+        'title': 'Dashboard', 'tiles': tiles, 'seen': len(seen), 'log_kinds': len(logs),
+        'seen_pct': round(len(seen) * 100 / max(1, len(logs))), 'next_log': next_log,
         'component_total': sum(c for c, _ in comp_counts),
         'component_kinds': len(comps),
         'top_components': [{'caption': e['caption'], 'name': e['name'], 'count': c, 'url': list_url(e)}
                            for c, e in comp_counts[:5] if c],
         'quests': Activity.objects.exclude(kind='visit')[:7],
-        'achievements': ach, 'ach_unlocked': sum(a['unlocked'] for a in ach),
-        'tutorial_done': Activity.objects.filter(kind='tutorial').exists(),
-        'crumbs': _crumbs(('City', reverse('neon:city')), ('HUD', None)),
+        'goal': goal, 'todo': todo[1:5], 'ach_total': len(ach), 'ach_unlocked': len(ach) - len(todo),
+        'crumbs': _crumbs(('Home', reverse('neon:boot')), ('Dashboard', None)),
     })
+
+
+def category_latest(request, name):
+    """The newest records of one category, for an opened dashboard tile."""
+    now = timezone.now()
+    found = [(obj, ent) for ent in registry.entities('event') if ent.get('category') == name
+             for obj in registry.model_for(ent['name']).objects.order_by('-ocsf_created_at', '-pk')[:5]]
+    if not found and name not in registry.info().get('categories', {}):
+        raise Http404('Unknown category')
+    found.sort(key=lambda f: f[0].ocsf_created_at, reverse=True)
+    return JsonResponse({'ok': True, 'records': [
+        {'label': str(o), 'caption': e['caption'], 'url': reverse('neon:entry_detail', args=[e['name'], o.pk]),
+         'ago': timesince(o.ocsf_created_at, now).split(',')[0] + ' ago'} for o, e in found[:5]]})
 
 
 def _index_groups(kind, items):
@@ -196,13 +201,13 @@ def _index_groups(kind, items):
         return groups
     in_use = sorted((i for i in items if i['count']), key=lambda i: (-i['count'], i['depth'] or 9, i['caption']))
     if in_use:
-        groups.append({'title': 'In use', 'slug': 'in-use', 'ocsf': 'has entries', 'note': 'Components that already hold entries.', 'items': in_use})
+        groups.append({'title': 'In use', 'slug': 'in-use', 'ocsf': 'has records', 'note': 'Components that already hold records.', 'items': in_use})
     rest = [i for i in items if not i['count']]
     tiers = [
         ('Tier 1', 'depth 1', 'Linked straight from a Log.', lambda d: d == 1),
         ('Tier 2', 'depth 2', 'Linked from a tier 1 Component.', lambda d: d == 2),
         ('Tier 3 and beyond', 'depth 3+', 'Deeper parts, reached through other Components.', lambda d: d is not None and d >= 3),
-        ('Standalone', 'no Log links here', 'Part of OCSF, but no Log points to it. You can still add entries.', lambda d: d is None),
+        ('Standalone', 'no Log links here', 'Part of OCSF, but no Log points to it. You can still add records.', lambda d: d is None),
     ]
     for title, ocsf, note, test in tiers:
         members = sorted((i for i in rest if test(i['depth'])), key=lambda i: i['caption'])
@@ -234,7 +239,7 @@ def entity_index(request, section):
     return render(request, 'neon/entity_index.html', {
         'title': plural, 'kind': kind, 'singular': singular, 'items': items,
         'groups': _index_groups(kind, items), 'in_use': sum(1 for i in items if i['count']),
-        'crumbs': _crumbs(('City', reverse('neon:city')), (plural, None)),
+        'crumbs': _crumbs(('Home', reverse('neon:boot')), (plural, None)),
     })
 
 
@@ -271,7 +276,7 @@ def entity_list(request, section, name):
         'title': ent['caption'], 'ent': ent, 'kind': kind, 'singular': singular, 'plural': plural,
         'page': page, 'cols': cols, 'q': q, 'total': model.objects.count(),
         'new_url': reverse('neon:mission_new', args=[name]),
-        'crumbs': _crumbs(('City', reverse('neon:city')),
+        'crumbs': _crumbs(('Home', reverse('neon:boot')),
                           (plural, reverse('neon:entity_index', args=[section])), (ent['caption'], None)),
     })
 
@@ -317,7 +322,7 @@ def entry_detail(request, name, pk):
         'export': json.dumps(records.export(obj), indent=2, ensure_ascii=False, default=str),
         'edit_url': reverse('neon:mission_edit', args=[name, pk]),
         'delete_url': reverse('neon:entry_delete', args=[name, pk]),
-        'crumbs': _crumbs(('City', reverse('neon:city')),
+        'crumbs': _crumbs(('Home', reverse('neon:boot')),
                           (plural, reverse('neon:entity_index', args=[section])),
                           (ent['caption'], list_url(ent)), (f'#{pk}', None)),
     })
@@ -336,13 +341,13 @@ def mission(request, name, pk=None):
     }
     verb = 'Edit' if pk else 'New'
     return render(request, 'neon/mission.html', {
-        'title': f'{verb} {ent["caption"]} entry', 'ent': ent, 'singular': singular, 'pk': pk,
+        'title': f'{verb} {ent["caption"]} record', 'ent': ent, 'singular': singular, 'pk': pk,
         'config': config, 'tutorial': tutorial,
-        'crumbs': _crumbs(('City', reverse('neon:city')),
+        'crumbs': _crumbs(('Home', reverse('neon:boot')),
                           (plural, reverse('neon:entity_index', args=[section])),
                           (ent['caption'], list_url(ent)),
                           *([(f'#{pk}', reverse('neon:entry_detail', args=[name, pk]))] if pk else []),
-                          ('Edit' if pk else 'New mission', None)),
+                          ('Edit' if pk else 'New', None)),
     })
 
 
@@ -358,25 +363,77 @@ def entry_delete(request, name, pk):
     except ProtectedError as exc:
         messages.error(request, f'Not deleted: {exc.args[0]} Remove those links first.')
         return redirect('neon:entry_detail', name=name, pk=pk)
-    messages.success(request, f'Deleted {ent["caption"]} entry "{label}".')
+    messages.success(request, f'Deleted {ent["caption"]} record "{label}".')
     return redirect(list_url(ent))
+
+
+MAP_START = 'authentication'
 
 
 def relationship_map(request):
     if not Activity.objects.filter(kind='map').exists():
         Activity.objects.create(kind='map', label='Opened the relationship map')
         achievements.evaluate()
+    ents = registry.entities()
+    names = {e['name'] for e in ents}
+    focus = request.GET.get('focus')
+    if focus not in names:
+        focus = MAP_START if MAP_START in names else ents[0]['name']
     return render(request, 'neon/map.html', {
-        'title': 'Relationship map',
-        'crumbs': _crumbs(('City', reverse('neon:city')), ('Map', None)),
+        'title': 'Relationship map', 'focus': focus,
+        'index': [{'name': e['name'], 'label': e['caption'], 'kind': e['kind']} for e in ents],
+        'crumbs': _crumbs(('Home', reverse('neon:boot')), ('Map', None)),
+    })
+
+
+def _link_specs(ent):
+    """The fields of a type that point at another type, as (field, target type)."""
+    for spec in registry.ordered_fields(ent):
+        if spec['kind'] in ('object', 'object_array') and not spec.get('deprecated'):
+            target = registry.entity(spec['family'].split(':', 1)[1])
+            if target:
+                yield spec, target
+
+
+def links(request, name):
+    """One type and its direct links, both ways. The map asks for one type at a time."""
+    ent = _ent_or_404(name)
+    out = [{'field': spec['ocsf'], 'name': t['name'], 'label': t['caption'], 'many': spec['kind'] == 'object_array',
+            'requirement': spec['requirement'], 'links': sum(1 for _ in _link_specs(t)), 'caption': spec['caption'],
+            'primary': spec.get('group') == 'primary', 'zone': picture.look(t['name'])[0], 'icon': picture.look(t['name'])[1]}
+           for spec, t in _link_specs(ent)]
+    drawn = picture.choose(out)
+    for link in out:
+        link['drawn'] = link['field'] in drawn
+    rank = {'required': 0, 'recommended': 1}
+    out.sort(key=lambda l: rank.get(l['requirement'], 2))
+    cats = registry.info().get('categories', {})
+    sources, siblings = {}, []
+    if ent['kind'] == 'event':
+        siblings = [{'name': e['name'], 'label': e['caption']} for e in registry.entities('event')
+                    if e.get('category') == ent.get('category') and e['name'] != name]
+    for src in registry.entities():
+        fields = [spec['ocsf'] for spec, t in _link_specs(src) if t['name'] == name] if src['name'] != name else []
+        if fields:
+            sources.setdefault(src.get('category') if src['kind'] == 'event' else '', []).append(
+                {'name': src['name'], 'label': src['caption'], 'fields': fields})
+    groups = [{'key': key or 'components', 'title': cats.get(key, {}).get('caption', key) if key else 'Components',
+               'kind': 'Logs' if key else '', 'items': sorted(items, key=lambda i: i['label'])}
+              for key, items in sorted(sources.items(), key=lambda kv: (cats.get(kv[0], {}).get('uid', 99), kv[0] or ''))]
+    return JsonResponse({
+        'ok': True, 'name': name, 'label': ent['caption'], 'kind': ent['kind'], 'description': strip_tags(ent['description']),
+        'category': cats.get(ent.get('category'), {}).get('caption', ''), 'count': api.count(name),
+        'url': list_url(ent), 'new_url': reverse('neon:mission_new', args=[name]), 'icon': picture.look(name)[1],
+        'values': [s['caption'] for s in registry.ordered_fields(ent) if not s['kind'].startswith('object') and not s.get('deprecated')][:8],
+        'out': out, 'in': groups, 'in_total': sum(len(g['items']) for g in groups), 'siblings': siblings,
     })
 
 
 def quests(request):
     page = Paginator(Activity.objects.exclude(kind='visit'), 40).get_page(request.GET.get('page'))
     return render(request, 'neon/quests.html', {
-        'title': 'Quest log', 'page': page,
-        'crumbs': _crumbs(('City', reverse('neon:city')), ('Quest log', None)),
+        'title': 'Recent activity', 'page': page,
+        'crumbs': _crumbs(('Home', reverse('neon:boot')), ('Recent activity', None)),
     })
 
 
@@ -384,7 +441,7 @@ def achievements_view(request):
     ach = achievements.status()
     return render(request, 'neon/achievements.html', {
         'title': 'Achievements', 'achievements': ach, 'unlocked': sum(a['unlocked'] for a in ach),
-        'crumbs': _crumbs(('City', reverse('neon:city')), ('Achievements', None)),
+        'crumbs': _crumbs(('Home', reverse('neon:boot')), ('Achievements', None)),
     })
 
 
