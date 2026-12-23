@@ -9,7 +9,6 @@ A Django web app that turns the official **OCSF schema** (Open Cybersecurity Sch
 More detail:
 - [`DESIGN.md`](DESIGN.md): how it is built and why.
 - [`SCHEMA_SUPPORT.md`](SCHEMA_SUPPORT.md): which schema features are supported, simplified or left out.
-- [`NEON_PROGRESS.md`](NEON_PROGRESS.md): a dated build log.
 
 ---
 

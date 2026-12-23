@@ -4,7 +4,6 @@ A Django app that builds its database models, relationships, admin screens, vali
 
 Related docs:
 - `SCHEMA_SUPPORT.md`: which schema features are supported, simplified or unsupported, and the ambiguous ones.
-- `NEON_PROGRESS.md`: a dated build log.
 
 ---
 
