@@ -115,7 +115,7 @@ Try this made-up log:
 
 It reads as "maya.r failed to sign in to vpn-gw-02 from 198.51.100.77 at 22:41:09." Two pieces are left over: drag `MAYA-LT-14` onto **Device** and choose **Hostname**. The country stays unplaced, because OCSF keeps it inside a nested Location component that this page cannot fill yet.
 
-How it works: fixed rules in `neon/readlog.py`, not AI. To teach it a new name for a field, add the name to `ALIASES` in that file. One log at a time, up to 10,000 characters.
+How it works: a fixed set of rules in `neon/readlog.py`, so the same log always gives the same result. To add a new name for a field, add it to `ALIASES` in that file. One log at a time, up to 10,000 characters.
 
 > Do not paste real client or company logs unless you are allowed to. Saved records keep the original text in `raw_data`.
 
